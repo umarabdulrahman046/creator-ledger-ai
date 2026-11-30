@@ -34,9 +34,8 @@ figures are estimates, not legal, tax, or financial advice.
 
 ## AI & Tools Disclosure
 
-- Google Gemini tries `gemini-3.1-flash`, then `gemini-3-flash`, and discovers
-  an available Gemini Flash model if both preferred models return NOT_FOUND.
-  It powers in-app structured contract analysis when the user provides an API
-  key.
+- Google Gemini uses `gemini-3.0-flash` and discovers an available Gemini Flash
+  model if that model returns NOT_FOUND. It powers in-app structured contract
+  analysis when the user provides an API key.
 - Gemini assisted with system architecture planning.
 - GitHub Copilot assisted with the Streamlit implementation and testing.

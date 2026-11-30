@@ -210,27 +210,21 @@ def analyze_with_gemini(text: str, api_key: str) -> tuple[DealAnalysis, str]:
         response_mime_type="application/json",
         response_schema=DealAnalysis,
     )
-    model = "gemini-3.1-flash"
+    model = "gemini-3.0-flash"
     try:
         response = client.models.generate_content(model=model, contents=contents, config=config)
-    except Exception as first_error:
-        if not _is_model_resolution_error(first_error):
+    except Exception as error:
+        if not _is_model_resolution_error(error):
             raise
-        model = "gemini-3-flash"
-        try:
-            response = client.models.generate_content(model=model, contents=contents, config=config)
-        except Exception as second_error:
-            if not _is_model_resolution_error(second_error):
-                raise
-            available_models = [
-                model_info.name.replace("models/", "")
-                for model_info in client.models.list()
-                if "gemini" in model_info.name.lower() and "flash" in model_info.name.lower()
-            ]
-            if not available_models:
-                raise second_error
-            model = available_models[0]
-            response = client.models.generate_content(model=model, contents=contents, config=config)
+        available_models = [
+            m.name.replace("models/", "")
+            for m in client.models.list()
+            if "gemini" in m.name.lower() and "flash" in m.name.lower()
+        ]
+        if not available_models:
+            raise error
+        model = available_models[0]
+        response = client.models.generate_content(model=model, contents=contents, config=config)
 
     parsed: Any = response.parsed
     if isinstance(parsed, DealAnalysis):
