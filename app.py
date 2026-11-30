@@ -331,22 +331,40 @@ st.markdown(
     """
     <style>
     :root { color-scheme: dark; }
-    .stApp { background: #080d16; color: #e8edf7; }
+    .stApp { background: #0B1120; color: #F8FAFC; }
     [data-testid="stSidebar"] { background: #0e1624; border-right: 1px solid #202b3d; }
     .block-container { padding-top: 2rem; max-width: 1440px; }
     h1, h2, h3 { color: #f3f6fc; }
     label, .stMarkdown, .stTextInput label, .stNumberInput label, .stTextArea label,
     [data-testid="stSidebar"] * { color: #F8FAFC !important; }
+    input, textarea, [data-baseweb="input"] input {
+        background-color: #1E293B !important;
+        border: 1px solid #334155 !important;
+        color: #F8FAFC !important;
+    }
     .hero { padding: 1.3rem 1.5rem; border: 1px solid #23334a; border-radius: 16px;
             background: linear-gradient(120deg, #101c2d, #111a27 60%, #102b2b); margin-bottom: 1rem; }
     .hero p { color: #9cabc0; margin-bottom: 0; }
     [data-testid="stMetric"] { background: #111a28; border: 1px solid #233047;
         border-radius: 12px; padding: 15px 16px; }
     [data-testid="stMetricLabel"], [data-testid="stMetricValue"] { color: #F8FAFC !important; }
-    div.stButton > button { background: #F8FAFC; border: 0; color: #0F172A !important; font-weight: 700; }
-    div.stButton > button:hover { background: #dbe5f1; color: #0F172A !important; }
-    div.stButton > button[kind="primary"] { background: #10B981; border: 0; color: #0F172A !important; font-weight: 700; }
-    div.stButton > button[kind="primary"]:hover { background: #34d399; color: #0F172A !important; }
+    .stButton > button {
+        background: #1E293B;
+        border: 1px solid #334155;
+        color: #F8FAFC !important;
+    }
+    .stButton > button:hover { background: #334155; color: #F8FAFC !important; }
+    .stButton > button[kind="primary"] {
+        background: #10B981;
+        border: 1px solid #10B981;
+        color: #06281E !important;
+        font-weight: 700;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background: #34D399;
+        border-color: #34D399;
+        color: #06281E !important;
+    }
     div[data-testid="stAlert"] { border-radius: 10px; }
     </style>
     """,
