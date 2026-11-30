@@ -35,8 +35,9 @@ figures are estimates, not legal, tax, or financial advice.
 
 ## AI & Tools Disclosure
 
-- Google Gemini uses `gemini-3.1-flash` and discovers an available Gemini Flash
-  model if that model returns NOT_FOUND. It powers in-app structured contract
+- Google Gemini dynamically discovers Gemini Flash models available to the
+  user's API key, filters out models that do not support content generation,
+  and tries them until one succeeds. It powers in-app structured contract
   analysis when the user provides an API key.
 - Gemini assisted with system architecture planning.
 - GitHub Copilot assisted with the Streamlit implementation and testing.

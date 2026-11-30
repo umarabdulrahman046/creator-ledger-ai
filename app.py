@@ -176,16 +176,6 @@ def analyze_without_ai(text: str) -> DealAnalysis:
     )
 
 
-def _is_model_resolution_error(error: Exception) -> bool:
-    """Identify Gemini model 404/NOT_FOUND errors."""
-    status_code = getattr(error, "code", None) or getattr(error, "status_code", None)
-    if status_code in (404, "404") or str(status_code).upper() == "NOT_FOUND":
-        return True
-
-    message = str(error).lower()
-    return any(marker in message for marker in ("404", "not_found", "not found"))
-
-
 def sanitize_api_key(api_key: str | None) -> str:
     """Keep only printable ASCII characters accepted in Gemini API keys."""
     return "".join(ch for ch in (api_key or "") if 32 < ord(ch) < 127)
@@ -212,21 +202,38 @@ def analyze_with_gemini(text: str, api_key: str) -> tuple[DealAnalysis, str]:
         response_mime_type="application/json",
         response_schema=DealAnalysis,
     )
-    model = "gemini-3.1-flash"
-    try:
-        response = client.models.generate_content(model=model, contents=contents, config=config)
-    except Exception as error:
-        if not _is_model_resolution_error(error):
-            raise
-        available_models = [
-            m.name.replace("models/", "")
-            for m in client.models.list()
-            if "gemini" in m.name.lower() and "flash" in m.name.lower()
-        ]
-        if not available_models:
-            raise error
-        model = available_models[0]
-        response = client.models.generate_content(model=model, contents=contents, config=config)
+    available = [
+        m.name.replace("models/", "")
+        for m in client.models.list()
+        if "gemini" in m.name.lower()
+        and "flash" in m.name.lower()
+        and "2.5-flash" not in m.name.lower()
+        and "tts" not in m.name.lower()
+        and "image" not in m.name.lower()
+        and (not getattr(m, "supported_actions", None) or "generateContent" in m.supported_actions)
+    ]
+    if not available:
+        raise ValueError("No compatible Gemini Flash model is available for this API key.")
+
+    response: Any = None
+    model: str | None = None
+    last_error: Exception | None = None
+    for model_name in available:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=config,
+            )
+        except Exception as error:
+            last_error = error
+            continue
+        model = model_name
+        break
+    if model is None:
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("No discovered Gemini Flash model could be called.")
 
     parsed: Any = response.parsed
     if isinstance(parsed, DealAnalysis):
