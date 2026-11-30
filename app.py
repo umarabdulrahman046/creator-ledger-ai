@@ -175,16 +175,13 @@ def analyze_without_ai(text: str) -> DealAnalysis:
 
 
 def _is_model_resolution_error(error: Exception) -> bool:
-    """Identify API errors that may be resolved by trying the compatible model."""
+    """Identify Gemini model 404/NOT_FOUND errors."""
     status_code = getattr(error, "code", None) or getattr(error, "status_code", None)
-    if status_code in (404, "404"):
+    if status_code in (404, "404") or str(status_code).upper() == "NOT_FOUND":
         return True
 
     message = str(error).lower()
-    return "model" in message and any(
-        marker in message
-        for marker in ("not found", "not supported", "does not exist", "unsupported", "404")
-    )
+    return any(marker in message for marker in ("404", "not_found", "not found"))
 
 
 def sanitize_api_key(api_key: str | None) -> str:
@@ -193,7 +190,7 @@ def sanitize_api_key(api_key: str | None) -> str:
 
 
 def analyze_with_gemini(text: str, api_key: str) -> tuple[DealAnalysis, str]:
-    """Use Gemini structured output, retrying a model-resolution failure once."""
+    """Use Gemini structured output with preferred and discovered Flash models."""
     from google import genai
     from google.genai import types
 
@@ -213,14 +210,27 @@ def analyze_with_gemini(text: str, api_key: str) -> tuple[DealAnalysis, str]:
         response_mime_type="application/json",
         response_schema=DealAnalysis,
     )
-    model = "gemini-3-flash-preview"
+    model = "gemini-3.1-flash"
     try:
         response = client.models.generate_content(model=model, contents=contents, config=config)
-    except Exception as error:
-        if not _is_model_resolution_error(error):
+    except Exception as first_error:
+        if not _is_model_resolution_error(first_error):
             raise
-        model = "gemini-2.5-pro"
-        response = client.models.generate_content(model=model, contents=contents, config=config)
+        model = "gemini-3-flash"
+        try:
+            response = client.models.generate_content(model=model, contents=contents, config=config)
+        except Exception as second_error:
+            if not _is_model_resolution_error(second_error):
+                raise
+            available_models = [
+                model_info.name.replace("models/", "")
+                for model_info in client.models.list()
+                if "gemini" in model_info.name.lower() and "flash" in model_info.name.lower()
+            ]
+            if not available_models:
+                raise second_error
+            model = available_models[0]
+            response = client.models.generate_content(model=model, contents=contents, config=config)
 
     parsed: Any = response.parsed
     if isinstance(parsed, DealAnalysis):
@@ -449,7 +459,7 @@ if analyze_clicked:
                 if clean_key:
                     try:
                         analysis, model_used = analyze_with_gemini(deal_text, clean_key)
-                        analysis_source = f"Gemini ({model_used})"
+                        analysis_source = f"Live Gemini AI ({model_used})"
                     except Exception as error:
                         analysis = analyze_without_ai(deal_text)
                         analysis_source = "Local rule-based fallback"
