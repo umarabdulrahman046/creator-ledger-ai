@@ -8,7 +8,8 @@ counter-offer and export files.
 ## Architecture
 
 - **Streamlit UI (`app.py`)** provides the dark fintech dashboard, creator
-  metrics, sample deals, analysis tabs, editable counter-offer, and downloads.
+  metrics, sample deals, fee-breakdown chart, severity-coded risk cards,
+  editable counter-offer, and financial exports.
 - **Analysis layer** uses Google Gemini structured output (`DealAnalysis`,
   validated with Pydantic) when a Gemini API key is supplied. Without a key, a
   local rule-based analyzer extracts common contract terms for immediate demo
@@ -34,7 +35,7 @@ figures are estimates, not legal, tax, or financial advice.
 
 ## AI & Tools Disclosure
 
-- Google Gemini uses `gemini-3.0-flash` and discovers an available Gemini Flash
+- Google Gemini uses `gemini-3.1-flash` and discovers an available Gemini Flash
   model if that model returns NOT_FOUND. It powers in-app structured contract
   analysis when the user provides an API key.
 - Gemini assisted with system architecture planning.

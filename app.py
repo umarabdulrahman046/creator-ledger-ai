@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import html
 import io
 import math
 import re
 from dataclasses import dataclass
 from typing import Any
 
+import pandas as pd
 import streamlit as st
 from pydantic import BaseModel, Field
 
@@ -190,7 +192,7 @@ def sanitize_api_key(api_key: str | None) -> str:
 
 
 def analyze_with_gemini(text: str, api_key: str) -> tuple[DealAnalysis, str]:
-    """Use Gemini structured output with preferred and discovered Flash models."""
+    """Use Gemini structured output with dynamic Flash model discovery."""
     from google import genai
     from google.genai import types
 
@@ -210,7 +212,7 @@ def analyze_with_gemini(text: str, api_key: str) -> tuple[DealAnalysis, str]:
         response_mime_type="application/json",
         response_schema=DealAnalysis,
     )
-    model = "gemini-3.0-flash"
+    model = "gemini-3.1-flash"
     try:
         response = client.models.generate_content(model=model, contents=contents, config=config)
     except Exception as error:
@@ -249,12 +251,18 @@ def calculate_fair_rate(
     usage_pct = 0.25 * (deal.usage_rights_months / 3)
     exclusivity_pct = 0.20 if deal.exclusivity_months > 1 else 0.0
     rush_pct = 0.25 if rush else 0.0
-    fair_rate = base * (1 + usage_pct) * (1 + exclusivity_pct) * (1 + rush_pct)
+    usage_surcharge = base * usage_pct
+    exclusivity_surcharge = (base + usage_surcharge) * exclusivity_pct
+    rush_fee = (base + usage_surcharge + exclusivity_surcharge) * rush_pct
+    fair_rate = base + usage_surcharge + exclusivity_surcharge + rush_fee
     return fair_rate, {
         "Base deliverable rate": base,
         "Usage uplift": usage_pct,
         "Exclusivity uplift": exclusivity_pct,
         "Rush uplift": rush_pct,
+        "Usage rights surcharge": usage_surcharge,
+        "Exclusivity surcharge": exclusivity_surcharge,
+        "Rush fee": rush_fee,
     }
 
 
@@ -380,6 +388,24 @@ st.markdown(
         border-radius: 12px; padding: 15px 16px; }
     [data-testid="stMetricLabel"], [data-testid="stMetricValue"] { color: #F8FAFC !important; }
     [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
+    .risk-card { display: flex; align-items: flex-start; gap: .75rem; padding: .8rem 1rem;
+        margin: .55rem 0; border: 1px solid #263449; border-left-width: 5px;
+        border-radius: 10px; background: #111a28; color: #F8FAFC; }
+    .risk-badge { min-width: 6rem; font-size: .75rem; font-weight: 800; letter-spacing: .08em; }
+    .risk-critical { border-left-color: #FB7185; }
+    .risk-critical .risk-badge { color: #FDA4AF; }
+    .risk-warning { border-left-color: #FBBF24; }
+    .risk-warning .risk-badge { color: #FCD34D; }
+    .risk-compliant { border-left-color: #10B981; }
+    .risk-compliant .risk-badge { color: #6EE7B7; }
+    .financial-summary { padding: 1.1rem 1.25rem; margin: .5rem 0 1.25rem;
+        border: 1px solid #263449; border-radius: 14px;
+        background: linear-gradient(120deg, #111a28, #102b2b); }
+    .financial-summary-title { color: #9cabc0; font-size: .78rem;
+        font-weight: 800; letter-spacing: .1em; margin-bottom: .85rem; }
+    .financial-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 1rem; }
+    .financial-summary-label { display: block; color: #9cabc0; font-size: .8rem; margin-bottom: .25rem; }
+    .financial-summary-value { color: #F8FAFC; font-size: 1.15rem; font-weight: 750; }
     .stButton > button {
         background: #1E293B;
         border: 1px solid #334155;
@@ -523,15 +549,46 @@ else:
         else:
             st.error("FTC #ad disclosure: Missing / unclear")
         st.progress(score / 100)
-        if flags:
-            st.markdown("#### Items to resolve before signing")
-            for flag in flags:
-                if any(term in flag.lower() for term in ("perpetual", "hide #ad", "ftc", "disclosure")):
-                    st.error(f"**High risk:** {flag}")
-                else:
-                    st.warning(f"**Review:** {flag}")
+        st.markdown("#### Contract & disclosure risk review")
+        if not flags:
+            severity = "COMPLIANT" if deal.ftc_compliant else "CRITICAL"
+            message = (
+                "No major contract or disclosure red flags detected."
+                if deal.ftc_compliant
+                else "FTC sponsorship disclosure is missing or unclear."
+            )
+            st.markdown(
+                f'<div class="risk-card risk-{severity.lower()}"><span class="risk-badge">'
+                f"{severity}</span><span>{html.escape(message)}</span></div>",
+                unsafe_allow_html=True,
+            )
         else:
-            st.success("No major contract or disclosure red flags detected.")
+            if deal.ftc_compliant:
+                st.markdown(
+                    '<div class="risk-card risk-compliant"><span class="risk-badge">COMPLIANT</span>'
+                    "<span>FTC #ad disclosure is supported by the proposed terms.</span></div>",
+                    unsafe_allow_html=True,
+                )
+            for flag in flags:
+                severity = (
+                    "CRITICAL"
+                    if any(term in flag.lower() for term in ("perpetual", "hide #ad", "ftc", "disclosure"))
+                    else "WARNING"
+                )
+                st.markdown(
+                    f'<div class="risk-card risk-{severity.lower()}">'
+                    f'<span class="risk-badge">{severity}</span>'
+                    f"<span>{html.escape(flag)}</span></div>",
+                    unsafe_allow_html=True,
+                )
+        if flags and not deal.ftc_compliant and not any(
+            term in flag.lower() for flag in flags for term in ("ftc", "disclosure")
+        ):
+            st.markdown(
+                '<div class="risk-card risk-critical"><span class="risk-badge">CRITICAL</span>'
+                "<span>FTC sponsorship disclosure is missing or unclear.</span></div>",
+                unsafe_allow_html=True,
+            )
 
     with pricing_tab:
         st.subheader("Fair-market rate & payout")
@@ -552,6 +609,28 @@ else:
             st.write(f"Exclusivity uplift: **+{rate_parts['Exclusivity uplift'] * 100:.1f}%**")
             st.write(f"Rush uplift: **+{rate_parts['Rush uplift'] * 100:.1f}%**")
 
+        st.markdown("#### Fee vs. Fair Value Breakdown")
+        chart_data = pd.DataFrame(
+            {
+                "Amount ($)": [
+                    deal.offered_fee,
+                    rate_parts["Base deliverable rate"],
+                    rate_parts["Usage rights surcharge"],
+                    rate_parts["Exclusivity surcharge"],
+                    rate_parts["Rush fee"],
+                ]
+            },
+            index=[
+                "Brand's Offered Fee",
+                "Base Deliverable Value",
+                "Usage Rights Surcharge",
+                "Exclusivity Surcharge",
+                "Rush Fee",
+            ],
+        )
+        st.bar_chart(chart_data, height=300, use_container_width=True)
+        st.caption(f"Fair value total: ${fair_rate:,.2f}")
+
         st.markdown("#### 50/50 milestone invoice schedule")
         milestone_one, milestone_two = st.columns(2)
         milestone_one.metric("On signing · 50% deposit", f"${fair_rate * 0.5:,.2f}")
@@ -568,6 +647,24 @@ else:
 
     with counter_tab:
         st.subheader("Ready-to-send counter-offer")
+        summary_items = [
+            ("Brand offer", f"${deal.offered_fee:,.2f}"),
+            ("Fair-market rate", f"${fair_rate:,.2f}"),
+            ("Rate gap", f"${gap:,.2f}"),
+            ("Est. net after fee & reserve", f"${deal.offered_fee * (1 - 0.029 - 0.25):,.2f}"),
+        ]
+        summary_html = "".join(
+            '<div><span class="financial-summary-label">'
+            f"{html.escape(label)}</span><strong class=\"financial-summary-value\">"
+            f"{html.escape(value)}</strong></div>"
+            for label, value in summary_items
+        )
+        st.markdown(
+            '<div class="financial-summary">'
+            f'<div class="financial-summary-title">{html.escape(deal.brand_name)} · FINANCIAL SUMMARY</div>'
+            f'<div class="financial-summary-grid">{summary_html}</div></div>',
+            unsafe_allow_html=True,
+        )
         email = counter_email(deal, fair_rate, flags)
         editable_email = st.text_area("Edit before sending", value=email, height=300, key="counter_email")
         st.download_button(
