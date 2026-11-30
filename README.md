@@ -34,7 +34,7 @@ figures are estimates, not legal, tax, or financial advice.
 
 ## AI & Tools Disclosure
 
-- Google Gemini (`gemini-2.5-flash`) powers in-app structured contract analysis
+- Google Gemini (`gemini-3.0-flash`) powers in-app structured contract analysis
   when the user provides an API key.
 - Gemini assisted with system architecture planning.
 - GitHub Copilot assisted with the Streamlit implementation and testing.
