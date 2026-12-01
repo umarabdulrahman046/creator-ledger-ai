@@ -10,6 +10,7 @@ import json
 import math
 import random
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -605,15 +606,15 @@ def render_underwriting_dossier(deal: DealAnalysis | None, score: int | None) ->
         else:
             status, status_class = "CLEARED TO SIGN", "status-cleared"
         deliverables = f"{deal.deliverables_count} deliverables"
-        usage = "Perpetual" if deal.usage_rights_months >= 999 else f"{deal.usage_rights_months} months"
+        usage = "Perpetual" if deal.usage_rights_months >= 999 else f"{deal.usage_rights_months} mo"
         exclusivity = f"{deal.exclusivity_months} months"
         payment = f"Net-{deal.payment_terms_days}"
 
     metadata = (
         ("DELIVERABLES", deliverables),
-        ("USAGE RIGHTS", usage),
+        ("USAGE", usage),
         ("EXCLUSIVITY", exclusivity),
-        ("PAYMENT TERMS", payment),
+        ("TERMS", payment),
     )
     meta_html = "".join(
         '<div class="dossier-meta-item">'
@@ -650,7 +651,7 @@ def render_valuation_audit(
             f"{rate_parts['Usage uplift']:.0%}",
         ),
         (
-            "Category Exclusivity Surcharge",
+            'Category Exclusivity Surcharge <span class="tooltip" data-tooltip="A fee for agreeing not to work with competing brands for a defined period.">?</span>',
             rate_parts["Exclusivity surcharge"],
             f"{rate_parts['Exclusivity uplift']:.0%}",
         ),
@@ -658,7 +659,7 @@ def render_valuation_audit(
     ]
     body = "".join(
         "<tr>"
-        f"<td>{html.escape(label)}"
+        f"<td>{label if label.startswith('Category Exclusivity') else html.escape(label)}"
         + (f' <span class="valuation-rate">({multiplier})</span>' if multiplier else "")
         + f"</td><td>${amount:,.2f}</td></tr>"
         for label, amount, multiplier in rows
@@ -711,129 +712,221 @@ def show_clause_negotiation(
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
     :root { color-scheme: dark; }
-    .stApp { background: #0B1120; color: #F8FAFC; font-family: 'Plus Jakarta Sans', sans-serif; }
+    .stApp { background: #0A0F1C; color: #F8FAFC; font-family: 'Inter', sans-serif; }
     [data-testid="stSidebar"] { background: #020617; border-right: 1px solid #1E293B; }
     .block-container { padding-top: 2.25rem !important; padding-bottom: 4rem !important;
         max-width: 1600px !important; }
     header[data-testid="stHeader"] { background: transparent !important; height: 2rem !important; }
     h1, h2, h3, h4, p, label, .stMarkdown { color: #F8FAFC; }
+    label, .eyebrow, .kpi-label, .fee-label, .dossier-meta-label, .dossier-kicker,
+    .redline-label, .valuation-table th {
+        color:#94A3B8 !important; font-family:'Inter',sans-serif; font-size:.72rem;
+        font-weight:650; letter-spacing:.08em; text-transform:uppercase;
+    }
     [data-testid="stMetric"] { background: #0F172A; border: 1px solid #1E293B;
         border-radius: 12px; padding: 14px 16px; min-width: 0; }
     [data-testid="stMetricLabel"] { color: #94A3B8 !important; }
-    [data-testid="stMetricValue"] { color: #F8FAFC !important; font-family: 'Roboto Mono', monospace; }
+    [data-testid="stMetricValue"] { color: #F8FAFC !important; font-family: 'JetBrains Mono', monospace; }
+    .mono, .kpi-value, .fee-amount, .dossier-meta-value, .valuation-table td:last-child {
+        font-family:'JetBrains Mono',monospace !important; font-variant-numeric:tabular-nums; }
     input, textarea, [data-baseweb="input"] input, [data-baseweb="select"] > div {
-        background: #0F172A !important; color: #F8FAFC !important; border-color: #1E293B !important;
+        background: #0A0F1C !important; color: #F8FAFC !important; border-color: #1E293B !important;
     }
-    [data-testid="stNumberInput"] { background:#0F172A; border:1px solid #1E293B;
-        border-radius:12px; padding:12px 14px; margin:.45rem 0 .75rem; }
-    [data-testid="stFileUploader"] section { background:#0F172A;
-        border:2px dashed #475569; border-radius:12px; }
+    [data-testid="stTextArea"] textarea { background:#0A0F1C !important;
+        font-family:'JetBrains Mono',monospace !important; border:1px solid #1E293B !important; }
+    [data-testid="stNumberInput"] { background:transparent; border:0; border-radius:0;
+        padding:0; margin:.25rem 0 .7rem; }
+    [data-testid="stNumberInput"] input { font-family:'JetBrains Mono',monospace !important;
+        font-variant-numeric:tabular-nums; text-align:center; }
+    [data-testid="stNumberInput"] button { background:transparent !important; border:0 !important;
+        color:#94A3B8 !important; box-shadow:none !important; }
+    [data-testid="stFileUploader"] section { background:transparent; border:0; padding:.15rem 0; }
     [data-testid="stFileUploader"] small, [data-testid="stFileUploader"] span { color:#CBD5E1 !important; }
-    .top-nav { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:1rem;
-        width:100%; background:#0F172A; border:1px solid #1E293B; border-radius:14px;
-        padding:.8rem 1.1rem; margin-bottom:1.1rem; }
+    .top-nav { position:sticky; top:2rem; z-index:100; display:grid;
+        grid-template-columns:1fr auto 1fr; align-items:center; gap:1rem; width:100%;
+        backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+        background:rgba(17,24,39,.82); border:0; border-bottom:1px solid #1E293B;
+        border-radius:0; padding:.8rem 1.1rem; margin-bottom:1.1rem; }
     .brand-mark { display:flex; align-items:center; gap:.7rem; font-size:1.05rem; font-weight:800; }
     .brand-icon { display:grid; place-items:center; width:34px; height:34px; border-radius:10px;
-        background:rgba(16,185,129,.15); color:#10B981; font:700 .78rem 'Roboto Mono',monospace; }
+        background:rgba(59,130,246,.13); color:#3B82F6; font:700 .78rem 'JetBrains Mono',monospace; }
     .workspace-badge { justify-self:center; padding:.45rem .8rem; border:1px solid #334155;
-        border-radius:999px; background:#020617; color:#CBD5E1; font-size:.78rem; white-space:nowrap; }
+        border-radius:999px; background:rgba(2,6,23,.72); color:#CBD5E1; font-size:.78rem; white-space:nowrap; }
     .user-pill { justify-self:end; display:flex; align-items:center; gap:.5rem;
         padding:.35rem .65rem; border:1px solid #334155; border-radius:999px;
         color:#CBD5E1; font-size:.75rem; white-space:nowrap; }
     .user-initials { display:grid; place-items:center; width:25px; height:25px; border-radius:50%;
-        background:#10B981; color:#06281E; font:700 .7rem 'Roboto Mono',monospace; }
-    .eyebrow { color:#94A3B8; font:700 .72rem 'Roboto Mono',monospace; letter-spacing:.12em; text-transform:uppercase; }
-    .mono { font-family:'Roboto Mono',monospace; }
+        background:#334155; color:#F8FAFC; font:700 .7rem 'JetBrains Mono',monospace; }
+    .eyebrow { color:#94A3B8; font:700 .72rem 'Inter',sans-serif; letter-spacing:.08em; text-transform:uppercase; }
     .workspace-title { margin:.15rem 0 1rem; font-size:1.25rem; font-weight:700; }
-    .character-count { text-align:right; color:#94A3B8; font:500 .75rem 'Roboto Mono',monospace;
+    .character-count { text-align:right; color:#94A3B8; font:500 .75rem 'JetBrains Mono',monospace;
         margin-top:-.55rem; margin-bottom:.8rem; }
-    .glass-card, .fee-card { background:#0F172A; border:1px solid #1E293B;
+    .glass-card, .fee-card { background:#111827; border:1px solid #1E293B;
         border-radius:12px; padding:1rem 1.1rem; min-width:0; }
-    .fee-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
-    .fee-label { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace; letter-spacing:.1em; }
-    .fee-amount { margin:.5rem 0; color:#F8FAFC; font:700 1.35rem 'Roboto Mono',monospace;
+    .fee-label { color:#94A3B8; font:700 .68rem 'JetBrains Mono',monospace; letter-spacing:.1em; }
+    .fee-amount { margin:.5rem 0; color:#F8FAFC; font:700 1.35rem 'JetBrains Mono',monospace;
         white-space:nowrap; font-variant-numeric:tabular-nums; }
     .fee-subtitle { color:#CBD5E1; font-size:.78rem; }
-    .dossier-card { margin:.55rem 0 1rem; padding:1rem 1.1rem; background:#0F172A;
+    .financial-widget { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr) minmax(0,1fr);
+        gap:10px; align-items:stretch; margin:.6rem 0 1rem; }
+    .financial-card { min-width:0; padding:1rem .85rem; background:#111827;
+        border:1px solid #1E293B; border-radius:11px; }
+    .financial-card.offer { border-top:2px solid #EF4444; }
+    .financial-card.target { border-top:2px solid #10B981; }
+    .financial-label { color:#94A3B8; font:700 .65rem 'Inter',sans-serif;
+        letter-spacing:.08em; white-space:nowrap; }
+    .financial-amount { margin:.45rem 0; color:#F8FAFC; font:700 clamp(.95rem,1.55vw,1.32rem) 'JetBrains Mono',monospace;
+        font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .financial-card.offer .financial-amount { color:#EF4444; }
+    .financial-card.target .financial-amount { color:#10B981; }
+    .financial-subtitle { color:#94A3B8; font:500 .68rem 'JetBrains Mono',monospace;
+        white-space:nowrap; }
+    .gap-card { display:flex; flex-direction:column; align-items:center; justify-content:center;
+        text-align:center; gap:.3rem; padding:.7rem; border:1px solid rgba(239,68,68,.22);
+        border-radius:11px; background:rgba(239,68,68,.06); }
+    .gap-arrow { display:grid; place-items:center; width:27px; height:27px; border-radius:50%;
+        background:rgba(239,68,68,.14); color:#EF4444; font-size:1rem; }
+    .gap-amount { color:#EF4444; font:700 clamp(.86rem,1.25vw,1.15rem) 'JetBrains Mono',monospace;
+        font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .gap-label { color:#FCA5A5; font:700 .59rem 'Inter',sans-serif; letter-spacing:.07em; }
+    .whatif-alert { margin:.45rem 0 .85rem; padding:.75rem .9rem; border:1px solid rgba(16,185,129,.25);
+        border-radius:9px; background:rgba(16,185,129,.07); color:#D1FAE5; font-size:.86rem; }
+    .dossier-card { margin:.55rem 0 1rem; padding:1rem 1.1rem; background:#111827;
         border:1px solid #1E293B; border-radius:12px; }
-    .dossier-kicker { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace;
+    .dossier-kicker { color:#94A3B8; font:700 .68rem 'JetBrains Mono',monospace;
         letter-spacing:.12em; }
     .dossier-heading { display:flex; align-items:flex-start; justify-content:space-between;
         gap:12px; margin:.6rem 0 1rem; }
-    .dossier-title { min-width:0; color:#F8FAFC; font-size:1.04rem; font-weight:750;
+    .dossier-title { min-width:0; color:#FFFFFF; font-size:1.65rem; font-weight:700;
         line-height:1.4; overflow-wrap:anywhere; }
     .status-pill { flex:0 0 auto; padding:.38rem .6rem; border:1px solid currentColor;
-        border-radius:999px; font:700 .64rem 'Roboto Mono',monospace; white-space:nowrap; }
-    .status-reject { color:#F87171; background:rgba(239,68,68,.10); }
+        border-radius:999px; font:700 .68rem 'JetBrains Mono',monospace; white-space:nowrap; }
+    .status-reject { color:#EF4444; background:rgba(239,68,68,.12);
+        border-color:rgba(239,68,68,.3); box-shadow:0 0 14px rgba(239,68,68,.18); }
     .status-redline { color:#FBBF24; background:rgba(245,158,11,.10); }
     .status-cleared { color:#34D399; background:rgba(16,185,129,.10); }
     .status-pending { color:#94A3B8; background:rgba(148,163,184,.08); }
-    .dossier-meta { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }
+    .dossier-meta { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px;
+        overflow-x:auto; }
     .dossier-meta-item { min-width:0; padding-top:.7rem; border-top:1px solid #1E293B; }
-    .dossier-meta-label { color:#94A3B8; font:700 .6rem 'Roboto Mono',monospace;
-        letter-spacing:.06em; }
-    .dossier-meta-value { margin-top:.3rem; color:#E2E8F0; font:500 .72rem 'Roboto Mono',monospace;
-        line-height:1.35; overflow-wrap:anywhere; }
-    .valuation-table-wrap { overflow-x:auto; margin:.6rem 0 1rem; border:1px solid #1E293B;
-        border-radius:10px; background:#0F172A; }
+    .dossier-meta-label { color:#94A3B8; font:700 .6rem 'JetBrains Mono',monospace;
+        letter-spacing:.06em; white-space:nowrap; }
+    .dossier-meta-value { margin-top:.3rem; color:#E2E8F0; font:500 .72rem 'JetBrains Mono',monospace;
+        line-height:1.35; white-space:nowrap; }
+    .valuation-table-wrap { overflow-x:auto; margin:.6rem 0 1rem; border:0;
+        border-radius:10px; background:transparent; }
     .valuation-table { width:100%; border-collapse:collapse; font-size:.79rem; }
-    .valuation-table th, .valuation-table td { padding:.68rem .8rem; border-bottom:1px solid #1E293B; }
-    .valuation-table th { color:#94A3B8; font:700 .65rem 'Roboto Mono',monospace;
+    .valuation-table th, .valuation-table td { padding:.68rem .8rem; border:0; }
+    .valuation-table tbody tr:nth-child(odd) { background:rgba(15,23,42,.55); }
+    .valuation-table th { color:#94A3B8; font:700 .65rem 'JetBrains Mono',monospace;
         letter-spacing:.06em; text-align:left; }
-    .valuation-rate { color:#94A3B8; font:500 .68rem 'Roboto Mono',monospace; white-space:nowrap; }
+    .valuation-rate { color:#94A3B8; font:500 .68rem 'JetBrains Mono',monospace; white-space:nowrap; }
     .valuation-table td:last-child, .valuation-table th:last-child { text-align:right;
-        white-space:nowrap; font-family:'Roboto Mono',monospace; font-variant-numeric:tabular-nums; }
+        white-space:nowrap; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; }
     .valuation-table tr:last-child td { border-bottom:0; }
-    .valuation-total td { color:#34D399; font-weight:800; border-top:1px solid #334155; }
+    .valuation-total td { color:#10B981; font-weight:800; border-top:1px solid #334155; }
     .valuation-offer td { color:#FCA5A5; }
-    .valuation-gap td { color:#FCD34D; font-weight:750; }
+    .valuation-gap td { color:#EF4444; font-weight:700; border-top:2px solid #334155; }
     .kpi-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin:.5rem 0 1rem; }
-    .kpi-card { min-width:0; background:#0F172A; border:1px solid #1E293B;
+    .kpi-card { min-width:0; background:#111827; border:1px solid #1E293B;
         border-radius:10px; padding:14px; }
-    .kpi-label { color:#94A3B8; font:700 .7rem 'Plus Jakarta Sans',sans-serif;
+    .kpi-label { color:#94A3B8; font:700 .7rem 'Inter',sans-serif;
         letter-spacing:.04em; line-height:1.35; text-transform:uppercase; }
-    .kpi-value { margin-top:.4rem; color:#F8FAFC; font:600 1.2rem 'Roboto Mono',monospace;
+    .kpi-value { margin-top:.4rem; color:#F8FAFC; font:600 1.2rem 'JetBrains Mono',monospace;
         white-space:nowrap; font-variant-numeric:tabular-nums; }
     .lowball-banner { width:100%; box-sizing:border-box; margin:.35rem 0 .9rem; padding:12px 16px;
         background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.35);
         color:#F87171; border-radius:10px; font-weight:700; }
     .verdict-badge { margin:.15rem 0 .8rem; text-align:center; font-weight:800;
         font-size:.95rem; white-space:nowrap; letter-spacing:.035em; }
+    .radial-gauge { display:flex; flex-direction:column; align-items:center; margin:.25rem auto .65rem; }
+    .radial-svg { display:block; width:156px; height:156px; }
+    .radial-track { fill:none; stroke:#1E293B; stroke-width:10; }
+    .radial-progress { fill:none; stroke-width:10; stroke-linecap:round;
+        transform:rotate(-90deg); transform-origin:78px 78px; }
+    .radial-score { fill:#FFFFFF; font:700 2.75rem 'JetBrains Mono',monospace;
+        font-variant-numeric:tabular-nums; text-anchor:middle; }
+    .radial-caption { fill:#94A3B8; font:600 .58rem 'Inter',sans-serif;
+        letter-spacing:.14em; text-anchor:middle; }
+    .radial-verdict { margin:.15rem 0 .55rem; font:800 .78rem 'Inter',sans-serif;
+        letter-spacing:.16em; text-align:center; white-space:nowrap; }
+    .safety-caption { display:flex; justify-content:space-between; width:min(100%,360px);
+        color:#94A3B8; font:600 .65rem 'Inter',sans-serif; letter-spacing:.06em; text-transform:uppercase; }
+    .safety-track { width:min(100%,360px); height:8px; margin:.35rem 0 .9rem;
+        border-radius:999px; overflow:hidden; background:#1E293B; }
+    .safety-fill { height:100%; border-radius:inherit; }
     .risk-card { display:flex; gap:.7rem; align-items:flex-start; margin:.55rem 0; padding:.8rem 1rem;
-        background:#0F172A; border:1px solid #1E293B; border-left:4px solid;
+        background:#111827; border:1px solid #1E293B; border-left:4px solid;
         border-radius:10px; color:#F8FAFC; overflow-wrap:anywhere; }
     .risk-icon { flex:0 0 1.4rem; font-size:1.1rem; }
-    .risk-badge { min-width:6.2rem; font:700 .72rem 'Roboto Mono',monospace; letter-spacing:.06em; }
+    .risk-badge { min-width:6.2rem; font:700 .72rem 'JetBrains Mono',monospace; letter-spacing:.06em; }
     .risk-critical { border-left-color:#EF4444; } .risk-critical .risk-badge { color:#F87171; }
     .risk-warning { border-left-color:#F59E0B; } .risk-warning .risk-badge { color:#FBBF24; }
     .risk-compliant { border-left-color:#10B981; } .risk-compliant .risk-badge { color:#34D399; }
-    .redline-card { margin:.75rem 0; padding:1rem; background:#0F172A; border:1px solid #1E293B;
+    .redline-card { margin:.75rem 0; padding:1rem; background:#111827; border:1px solid #1E293B;
         border-radius:12px; }
     .redline-grid { display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; }
     .redline-original, .redline-replacement { padding:.85rem 1rem; border-radius:8px;
         border:1px solid #1E293B; }
     .redline-original { background:rgba(239,68,68,.08); }
     .redline-replacement { background:rgba(16,185,129,.08); }
-    .redline-label { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace;
+    .redline-label { color:#94A3B8; font:700 .68rem 'JetBrains Mono',monospace;
         letter-spacing:.08em; margin-bottom:.4rem; }
     .redline-text { color:#E2E8F0; font-size:.86rem; line-height:1.5; overflow-wrap:anywhere; }
-    .st-key-sticky_action_footer { position:sticky; bottom:0; z-index:50; background:#0B1120;
+    .st-key-sticky_action_footer { position:sticky; bottom:0; z-index:50;
+        background:rgba(10,15,28,.86); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
         border-top:1px solid #1E293B; padding:12px 0; margin-top:.8rem; }
     .st-key-sticky_action_footer button, .st-key-sticky_action_footer [data-testid="stDownloadButton"] button {
         white-space:nowrap !important; text-overflow:clip !important; overflow:visible !important;
         font-size:.78rem !important; }
+    .st-key-sticky_action_footer [data-testid="stDownloadButton"] button {
+        background:transparent !important; border:1px solid #334155 !important;
+        color:#F8FAFC !important; box-shadow:none !important; }
     .stButton > button { border-radius:10px; font-weight:650; }
+    [data-testid="stSidebar"] .stButton > button {
+        background:transparent !important; border:1px solid #1E293B !important;
+        color:#CBD5E1 !important; text-align:left; }
+    [data-testid="stSidebar"] .stButton > button:hover {
+        background:#111827 !important; border-color:#334155 !important; color:#FFFFFF !important; }
     .stButton > button[kind="primary"] { background:#10B981; border-color:#10B981;
         color:#06281E !important; font-weight:800;
-        box-shadow:0 0 18px rgba(16,185,129,.35); }
+        box-shadow:0 0 18px rgba(16,185,129,.3); animation:emerald-pulse 2.2s ease-in-out infinite; }
     .stButton > button[kind="primary"]:hover { background:#34D399; border-color:#34D399; color:#06281E !important; }
     [data-testid="stSidebar"] .eyebrow { margin:.4rem 0 .75rem; }
-    [data-testid="stSidebar"] [data-testid="stNumberInput"] label { color:#E2E8F0 !important; }
-    .scan-banner { overflow:hidden; position:relative; border:1px solid rgba(16,185,129,.55);
-        background:rgba(16,185,129,.08); color:#A7F3D0; padding:.75rem 1rem; border-radius:10px;
-        font:600 .82rem 'Roboto Mono',monospace; }
+    [data-testid="stSidebar"] hr { border-color:#1E293B; margin:.8rem 0; }
+    [data-testid="stSidebar"] [data-testid="stNumberInput"] label { color:#94A3B8 !important; }
+    .section-heading { display:flex; align-items:center; gap:.45rem; margin:.5rem 0;
+        color:#F8FAFC; font-size:1rem; font-weight:650; }
+    .tooltip { position:relative; display:inline-grid; place-items:center; width:16px; height:16px;
+        border:1px solid #475569; border-radius:50%; color:#94A3B8; font:600 .65rem 'JetBrains Mono',monospace;
+        cursor:help; vertical-align:middle; }
+    .tooltip::after { content:attr(data-tooltip); position:absolute; left:50%; bottom:calc(100% + 9px);
+        transform:translateX(-50%); width:max-content; max-width:240px; padding:.55rem .65rem;
+        border:1px solid #334155; border-radius:7px; background:#111827; color:#E2E8F0;
+        font:400 .72rem 'Inter',sans-serif; letter-spacing:0; text-transform:none;
+        white-space:normal; box-shadow:0 8px 24px rgba(0,0,0,.35); opacity:0;
+        visibility:hidden; pointer-events:none; z-index:200; }
+    .tooltip:hover::after { opacity:1; visibility:visible; }
+    .report-pane { background:rgba(15,23,42,.5); border-left:1px solid #1E293B;
+        padding:0 0 0 1.1rem; min-width:0; }
+    .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
+        background:rgba(15,23,42,.5); border-left:1px solid #1E293B;
+        padding:0 0 0 1.1rem; min-width:0; }
+    .skeleton-stack { display:grid; gap:12px; padding:1.25rem 0; }
+    .skeleton-bar { height:54px; border:1px solid #1E293B; border-radius:10px;
+        background:linear-gradient(90deg,#111827 25%,#1E293B 45%,#111827 65%);
+        background-size:220% 100%; animation:shimmer 1.1s linear infinite; }
+    .skeleton-bar:nth-child(2) { width:88%; }
+    .skeleton-bar:nth-child(3) { width:96%; }
+    .skeleton-bar:nth-child(4) { width:72%; }
+    @keyframes shimmer { to { background-position:-220% 0; } }
+    @keyframes emerald-pulse { 50% { box-shadow:0 0 22px rgba(16,185,129,.48); } }
+    .cpm-heading { display:flex; align-items:center; gap:.45rem; margin:.5rem 0; }
+    .scan-banner { overflow:hidden; position:relative; border:1px solid rgba(59,130,246,.4);
+        background:rgba(59,130,246,.07); color:#BFDBFE; padding:.75rem 1rem; border-radius:10px;
+        font:600 .82rem 'JetBrains Mono',monospace; }
     .scan-banner:after { content:''; position:absolute; inset:0 auto 0 -45%; width:35%;
         background:linear-gradient(90deg,transparent,rgba(16,185,129,.35),transparent);
         animation:scan 1.8s ease-in-out infinite; }
@@ -843,10 +936,12 @@ st.markdown(
         .top-nav { grid-template-columns:1fr auto; }
         .workspace-badge { grid-column:1 / -1; grid-row:2; justify-self:start; }
         .user-pill { grid-column:2; grid-row:1; }
-        .fee-grid, .kpi-grid, .redline-grid { grid-template-columns:minmax(0, 1fr); }
-        .dossier-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+        .kpi-grid, .redline-grid { grid-template-columns:minmax(0, 1fr); }
+        .dossier-meta { grid-template-columns:repeat(4, max-content); }
         .dossier-heading { flex-direction:column; }
         .fee-amount { font-size:1.12rem; }
+        .financial-widget { grid-template-columns:minmax(0,1fr); }
+        .financial-card, .gap-card { text-align:center; }
         .verdict-badge { white-space:normal; }
     }
     </style>
@@ -856,8 +951,8 @@ st.markdown(
 
 st.markdown(
     '<div class="top-nav">'
-    '<div class="brand-mark"><span class="brand-icon">CL</span><span>CreatorLedger <span style="color:#10B981">AI</span></span></div>'
-    '<div class="workspace-badge">Workspace · Creator Deal Desk · Live</div>'
+    '<div class="brand-mark"><span class="brand-icon">CL</span><span>CreatorLedger <span style="color:#FFFFFF">AI</span></span></div>'
+    '<div class="workspace-badge">Creator Workspace</div>'
     '<div class="user-pill"><span class="user-initials">AU</span><span>Abdulrahman Umar</span></div>'
     '</div>',
     unsafe_allow_html=True,
@@ -874,6 +969,10 @@ if "uploaded_contract_fingerprint" not in st.session_state:
     st.session_state["uploaded_contract_fingerprint"] = None
 
 with st.sidebar:
+    st.markdown(
+        '<div style="font-size:1.04rem;font-weight:750;margin:0 0 .85rem">THE CONTROL CENTER</div>',
+        unsafe_allow_html=True,
+    )
     st.markdown('<div class="eyebrow">01 / CREATOR PERSONA</div>', unsafe_allow_html=True)
     api_key = ""
     with st.expander("🔑 Gemini API Key (Optional)", expanded=False):
@@ -908,6 +1007,7 @@ with st.sidebar:
         key="niche_base_cpm",
     )
 
+    st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="eyebrow">02 / AUDIENCE &amp; SAFETY</div>', unsafe_allow_html=True)
     audience = st.selectbox(
         "Audience Demographic",
@@ -918,10 +1018,16 @@ with st.sidebar:
         ["Auto-Detect from Contract", "Fintech / SaaS", "E-Commerce / Lifestyle", "Alcohol / Gambling / Crypto"],
     )
 
-    st.markdown('<div class="eyebrow">03 / DEAL FLOW</div>', unsafe_allow_html=True)
+    st.markdown("<hr>", unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">SAMPLE DEALS</div>', unsafe_allow_html=True)
+    preset_icons = {
+        "Predatory Startup Offer": "🚀",
+        "Enterprise Fintech Deal": "🏦",
+        "Rush E-Commerce Campaign": "⚡",
+    }
     for preset in PRESETS:
         st.button(
-            preset.label,
+            f"{preset_icons[preset.label]} {preset.label}",
             key=f"preset_{preset.label}",
             use_container_width=True,
             on_click=_set_preset,
@@ -934,12 +1040,14 @@ with st.sidebar:
         on_click=_set_random_contract,
     )
 
-col_ingest, col_report = st.columns([1.0, 1.35], gap="large")
+workspace_columns = st.container(key="workspace_grid")
+col_ingest, col_report = workspace_columns.columns([0.85, 1.65], gap="large")
+report_skeleton = col_report.empty()
 
 with col_ingest:
-    st.markdown('<div class="eyebrow">02 / DEAL INPUT WORKSPACE</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">03 / DEAL INGEST TERMINAL</div>', unsafe_allow_html=True)
     uploaded_contract = st.file_uploader(
-        "Drop a contract or browse (.pdf, .docx, .txt)",
+        "📎 Upload Contract (PDF, DOCX, TXT)",
         type=["pdf", "docx", "txt"],
         key="contract_upload",
     )
@@ -974,7 +1082,7 @@ with col_ingest:
         unsafe_allow_html=True,
     )
     analyze_clicked = st.button(
-        "⚡ Analyze & Price Deal",
+        "⚡ Run Underwriting Analysis",
         type="primary",
         use_container_width=True,
     )
@@ -984,6 +1092,13 @@ with col_ingest:
         if not deal_text.strip():
             st.warning("Paste or upload a sponsorship offer before running the analysis.")
         else:
+            report_skeleton.markdown(
+                '<div class="skeleton-stack">'
+                '<div class="skeleton-bar"></div><div class="skeleton-bar"></div>'
+                '<div class="skeleton-bar"></div><div class="skeleton-bar"></div></div>',
+                unsafe_allow_html=True,
+            )
+            time.sleep(0.35)
             st.session_state["analysis_warning"] = None
             with st.status("Scanning sponsorship terms...", state="running", expanded=False) as scan_status:
                 st.markdown(
@@ -1019,6 +1134,7 @@ with col_ingest:
                 except Exception as error:
                     st.error(f"Deal analysis failed: {error}")
                     scan_status.update(label="Analysis failed", state="error", expanded=True)
+            report_skeleton.empty()
 
     if st.session_state.get("analysis_warning"):
         st.warning(st.session_state["analysis_warning"])
@@ -1078,7 +1194,7 @@ if "analysis" in st.session_state:
     ).hexdigest()[:8]
     verdict, verdict_color = (
         ("PREDATORY", "#EF4444") if score <= 44
-        else ("FAIR / REDLINES NEEDED", "#F59E0B") if score <= 74
+        else ("FAIR / REDLINES", "#F59E0B") if score <= 74
         else ("LUCRATIVE", "#10B981")
     )
 else:
@@ -1090,7 +1206,7 @@ else:
     deal_signature = None
 
 with col_report:
-    st.markdown('<div class="eyebrow">03 / INTELLIGENCE REPORT</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">04 / WALL STREET UNDERWRITING REPORT</div>', unsafe_allow_html=True)
     render_underwriting_dossier(deal, score if deal is not None else None)
     if deal is None:
         st.markdown(
@@ -1134,51 +1250,38 @@ with col_report:
             st.info("Your deal verdict, rate benchmarks, and payout scenario will appear here after analysis.")
         else:
             st.subheader(f"{deal.brand_name} · Deal verdict")
-            gauge = go.Figure(
-                go.Pie(
-                    labels=["Score", "Remaining"],
-                    values=[score, 100 - score],
-                    hole=0.74,
-                    sort=False,
-                    direction="clockwise",
-                    marker={"colors": [verdict_color, "#1E293B"]},
-                    textinfo="none",
-                    hoverinfo="skip",
-                    showlegend=False,
-                )
-            )
-            gauge.update_layout(
-                height=200,
-                margin=dict(t=10, b=10, l=10, r=10),
-                paper_bgcolor="rgba(0,0,0,0)",
-                showlegend=False,
-                annotations=[
-                    {
-                        "text": f"<b>{score}</b>/100",
-                        "x": 0.5,
-                        "y": 0.5,
-                        "showarrow": False,
-                        "font": {"family": "Roboto Mono", "size": 25, "color": "#F8FAFC"},
-                    }
-                ],
-            )
-            st.plotly_chart(gauge, use_container_width=True, config={"displayModeBar": False})
+            gauge_radius = 68
+            gauge_circumference = 2 * math.pi * gauge_radius
+            gauge_offset = gauge_circumference * (1 - score / 100)
             st.markdown(
-                f'<div class="verdict-badge" style="color:{verdict_color}">{verdict}</div>',
+                '<div class="radial-gauge">'
+                '<svg class="radial-svg" viewBox="0 0 156 156" role="img" '
+                f'aria-label="Deal safety score {score} out of 100">'
+                '<circle class="radial-track" cx="78" cy="78" r="68"></circle>'
+                f'<circle class="radial-progress" cx="78" cy="78" r="68" stroke="{verdict_color}" '
+                f'stroke-dasharray="{gauge_circumference:.2f}" stroke-dashoffset="{gauge_offset:.2f}"></circle>'
+                f'<text class="radial-score" x="78" y="82">{score}</text>'
+                '<text class="radial-caption" x="78" y="103">SAFETY SCORE</text>'
+                "</svg>"
+                f'<div class="radial-verdict" style="color:{verdict_color}">{verdict}</div>'
+                '<div class="safety-caption"><span>Safety Score</span>'
+                f'<span class="mono">{score} / 100</span></div>'
+                '<div class="safety-track"><div class="safety-fill" '
+                f'style="width:{score}%;background:{verdict_color}"></div></div>'
+                "</div>",
                 unsafe_allow_html=True,
             )
-            offer_delta = (
-                (fair_rate / deal.offered_fee - 1) * 100 if deal.offered_fee > 0 else None
-            )
-            delta_label = f"{offer_delta:+.0f}% vs offer" if offer_delta is not None else "No fee offered"
             st.markdown(
-                '<div class="fee-grid">'
-                '<div class="fee-card"><div class="fee-label">RECOMMENDED FEE</div>'
-                f'<div class="fee-amount">${fair_rate:,.2f}</div>'
-                f'<div class="fee-subtitle">{delta_label}</div></div>'
-                '<div class="fee-card"><div class="fee-label">BRAND\'S OFFER</div>'
-                f'<div class="fee-amount">${deal.offered_fee:,.2f}</div>'
-                f'<div class="fee-subtitle">Effective CPM ${effective_cpm:.2f}</div></div>'
+                '<div class="financial-widget">'
+                '<div class="financial-card offer"><div class="financial-label">BRAND\'S OFFER</div>'
+                f'<div class="financial-amount">${deal.offered_fee:,.2f}</div>'
+                f'<div class="financial-subtitle">CPM: ${effective_cpm:.2f}</div></div>'
+                '<div class="gap-card"><div class="gap-arrow">→</div>'
+                f'<div class="gap-amount">${gap:,.2f}</div>'
+                '<div class="gap-label">UNDERPAYMENT GAP</div></div>'
+                '<div class="financial-card target"><div class="financial-label">TARGET ASK</div>'
+                f'<div class="financial-amount">${fair_rate:,.2f}</div>'
+                f'<div class="financial-subtitle">CPM: ${target_cpm:.2f}</div></div>'
                 "</div>",
                 unsafe_allow_html=True,
             )
@@ -1186,13 +1289,18 @@ with col_report:
             st.markdown("#### Line-Item Valuation Audit")
             render_valuation_audit(rate_parts, fair_rate, deal.offered_fee, gap)
 
-            st.markdown("#### CPM Benchmarking · Rates per 1,000 views")
+            st.markdown(
+                '<div class="cpm-heading"><span>CPM Benchmarking</span>'
+                '<span class="tooltip" data-tooltip="CPM is your earnings per 1,000 views. Higher CPM means more revenue for the same reach.">?</span>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
             benchmark = go.Figure(
                 go.Bar(
-                    x=[metrics["cpm"], effective_cpm, target_cpm],
-                    y=["Your Baseline CPM", "Brand's Offer CPM", "Recommended Target CPM"],
+                    x=[effective_cpm, target_cpm],
+                    y=["Brand's Offer CPM", "Recommended Target CPM"],
                     orientation="h",
-                    marker_color=["#3B82F6", "#EF4444", "#10B981"],
+                    marker_color=["#EF4444", "#10B981"],
                     texttemplate="$%{x:.2f}",
                     textposition="outside",
                     cliponaxis=False,
@@ -1200,14 +1308,24 @@ with col_report:
                 )
             )
             max_cpm = max(metrics["cpm"], effective_cpm, target_cpm, 1.0)
+            benchmark.add_vline(x=metrics["cpm"], line_color="#3B82F6", line_width=2)
+            benchmark.add_annotation(
+                x=metrics["cpm"],
+                y=1.0,
+                yref="paper",
+                yshift=8,
+                text=f"BASELINE ${metrics['cpm']:.2f}",
+                showarrow=False,
+                font=dict(family="JetBrains Mono", color="#3B82F6", size=10),
+                xanchor="center",
+            )
             benchmark.update_layout(
-                height=210,
-                margin=dict(l=10, r=55, t=5, b=30),
-                paper_bgcolor="#0F172A",
-                plot_bgcolor="#0F172A",
-                font=dict(family="Roboto Mono", color="#F8FAFC", size=11),
+                height=150,
+                margin=dict(l=10, r=58, t=22, b=18),
+                paper_bgcolor="#111827",
+                plot_bgcolor="#111827",
+                font=dict(family="JetBrains Mono", color="#F8FAFC", size=10),
                 xaxis=dict(
-                    title="CPM rate ($ / 1k views)",
                     range=[0, max_cpm * 1.28],
                     gridcolor="rgba(148,163,184,.16)",
                     zeroline=False,
@@ -1220,8 +1338,11 @@ with col_report:
             st.markdown("#### What-If Negotiation Calculator")
             uplift_pct = st.slider("Increase the offered fee by", 0, 100, 25, step=5, format="+%d%%")
             extra_revenue = deal.offered_fee * uplift_pct / 100
-            st.success(
-                f"If you negotiate this up by +{uplift_pct}%, you earn an extra ${extra_revenue:,.2f}."
+            st.markdown(
+                f'<div class="whatif-alert">If you negotiate this up by '
+                f'<span class="mono">+{uplift_pct}%</span>, you earn an extra '
+                f'<span class="mono">${extra_revenue:,.2f}</span>.</div>',
+                unsafe_allow_html=True,
             )
             render_kpi_grid(
                 [
@@ -1238,7 +1359,12 @@ with col_report:
             st.info("Contract clauses and creator-safe redlines will appear here after analysis.")
         else:
             with st.expander("🚩 Red Flags & Perpetual Rights Scanner", expanded=True):
-                st.markdown("#### Perpetual Rights Scan")
+                st.markdown(
+                    '<div class="section-heading"><span>Perpetual Rights Scan</span>'
+                    '<span class="tooltip" data-tooltip="Perpetual rights let a brand use your content forever. Limit the term and charge separately for paid ads.">?</span>'
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
                 perpetual_clauses = extract_perpetual_clauses(analyzed_text)
                 if perpetual_clauses:
                     for clause in perpetual_clauses:
@@ -1399,8 +1525,9 @@ with col_report:
     copy_button_html = f"""
         <!doctype html><html><body style="margin:0;background:transparent;font-family:Arial,sans-serif">
         <button id="copy-email" {'disabled' if not counter_email_text else ''} style="
-            width:100%;height:44px;border:1px solid #334155;border-radius:10px;
-            background:#0F172A;color:#F8FAFC;font-size:13px;font-weight:700;cursor:pointer;
+            width:100%;height:44px;border:1px solid #10B981;border-radius:10px;
+            background:#10B981;color:#06281E;font-size:13px;font-weight:800;cursor:pointer;
+            box-shadow:0 0 16px rgba(16,185,129,.24);
             white-space:nowrap">
             📋 Copy Email
         </button>
