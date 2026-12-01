@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import html
 import io
 import math
@@ -12,7 +13,9 @@ from typing import Any
 
 import pandas as pd
 import streamlit as st
+from docx import Document
 from pydantic import BaseModel, Field
+from pypdf import PdfReader
 
 
 class DealAnalysis(BaseModel):
@@ -174,6 +177,95 @@ def analyze_without_ai(text: str) -> DealAnalysis:
         risk_flags=risk_flags,
         suggested_counter_email="",
     )
+
+
+def extract_contract_text(filename: str, file_bytes: bytes) -> str:
+    """Extract plain text from a supported sponsorship contract file."""
+    suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if suffix == "txt":
+        return file_bytes.decode("utf-8-sig")
+    if suffix == "pdf":
+        reader = PdfReader(io.BytesIO(file_bytes))
+        return "\n\n".join(page.extract_text() or "" for page in reader.pages).strip()
+    if suffix == "docx":
+        document = Document(io.BytesIO(file_bytes))
+        paragraphs = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+        table_rows = [
+            " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+            for table in document.tables
+            for row in table.rows
+            if any(cell.text.strip() for cell in row.cells)
+        ]
+        return "\n".join([*paragraphs, *table_rows]).strip()
+    raise ValueError(f"Unsupported contract file type: .{suffix or 'unknown'}")
+
+
+def build_clause_redlines(deal: DealAnalysis, risk_flags: list[str]) -> list[dict[str, str]]:
+    """Pair detected contract risks with clear creator-friendly replacement language."""
+    redlines: list[dict[str, str]] = []
+    if deal.usage_rights_months:
+        original = (
+            "Perpetual paid-ad whitelisting and usage rights"
+            if deal.usage_rights_months >= 999
+            else f"{deal.usage_rights_months}-month usage rights included in the fee"
+        )
+        redlines.append(
+            {
+                "Original Risky Term": original,
+                "Recommended Creator Redline": (
+                    "Limit organic reposting to 30 days. Exclude paid media and whitelisting; "
+                    "license those separately for a defined term and additional fee."
+                ),
+            }
+        )
+    if deal.payment_terms_days >= 60:
+        redlines.append(
+            {
+                "Original Risky Term": f"Payment due Net-{deal.payment_terms_days}",
+                "Recommended Creator Redline": (
+                    "Payment is Net-15, with 50% due on signing and 50% due on delivery."
+                ),
+            }
+        )
+    if not deal.ftc_compliant:
+        redlines.append(
+            {
+                "Original Risky Term": "Disclosure is missing, unclear, or asks creator to hide #ad",
+                "Recommended Creator Redline": (
+                    "Creator may include clear, conspicuous FTC-compliant #ad disclosure "
+                    "in every sponsored placement."
+                ),
+            }
+        )
+    if deal.exclusivity_months > 1:
+        redlines.append(
+            {
+                "Original Risky Term": f"{deal.exclusivity_months}-month category exclusivity",
+                "Recommended Creator Redline": (
+                    "Limit category exclusivity to 30 days after publication and define the "
+                    "specific competing products covered."
+                ),
+            }
+        )
+    if any("deposit" in flag.lower() for flag in risk_flags):
+        redlines.append(
+            {
+                "Original Risky Term": "No upfront deposit",
+                "Recommended Creator Redline": (
+                    "Require 50% of the total fee on signing, with the remaining 50% due on delivery."
+                ),
+            }
+        )
+    if any("rush" in flag.lower() for flag in risk_flags):
+        redlines.append(
+            {
+                "Original Risky Term": "Rush turnaround due within 72 hours",
+                "Recommended Creator Redline": (
+                    "Confirm the expedited delivery date in writing and add a 25% rush fee."
+                ),
+            }
+        )
+    return redlines
 
 
 def sanitize_api_key(api_key: str | None) -> str:
@@ -445,6 +537,9 @@ st.markdown(
 if "deal_text" not in st.session_state:
     st.session_state["deal_text"] = ""
 
+if "uploaded_contract_fingerprint" not in st.session_state:
+    st.session_state["uploaded_contract_fingerprint"] = None
+
 with st.sidebar:
     st.subheader("Workspace")
     api_key = st.text_input("Gemini API key (optional)", type="password", help="Used only for this session.")
@@ -467,6 +562,37 @@ with st.sidebar:
             on_click=_set_preset,
             args=(preset.text,),
         )
+
+uploaded_contract = st.file_uploader(
+    "Or upload a sponsorship contract (.pdf, .docx, .txt)",
+    type=["pdf", "docx", "txt"],
+)
+if uploaded_contract is not None:
+    uploaded_bytes = uploaded_contract.getvalue()
+    fingerprint = hashlib.sha256(
+        uploaded_contract.name.encode("utf-8") + b"\0" + uploaded_bytes
+    ).hexdigest()
+    if fingerprint != st.session_state["uploaded_contract_fingerprint"]:
+        try:
+            extracted_text = extract_contract_text(uploaded_contract.name, uploaded_bytes)
+            if not extracted_text.strip():
+                raise ValueError("No readable text was found in the uploaded document.")
+            st.session_state["deal_text"] = extracted_text
+            st.session_state["uploaded_contract_message"] = (
+                f"Loaded contract text from {uploaded_contract.name}."
+            )
+        except Exception as error:
+            st.session_state["uploaded_contract_message"] = (
+                f"Could not read {uploaded_contract.name}: {error}"
+            )
+        st.session_state["uploaded_contract_fingerprint"] = fingerprint
+
+if st.session_state.get("uploaded_contract_message"):
+    upload_message = st.session_state["uploaded_contract_message"]
+    if upload_message.startswith("Could not read"):
+        st.error(upload_message)
+    else:
+        st.success(upload_message)
 
 deal_text = st.text_area(
     "Paste a brand sponsorship email or contract",
@@ -596,6 +722,17 @@ else:
                 "<span>FTC sponsorship disclosure is missing or unclear.</span></div>",
                 unsafe_allow_html=True,
             )
+
+        st.markdown("#### Clause Redline Suggestions")
+        redlines = build_clause_redlines(deal, flags)
+        if redlines:
+            st.dataframe(
+                pd.DataFrame(redlines, columns=["Original Risky Term", "Recommended Creator Redline"]),
+                hide_index=True,
+                use_container_width=True,
+            )
+        else:
+            st.success("No high-priority clauses need a suggested redline.")
 
     with pricing_tab:
         st.subheader("Fair-market rate & payout")

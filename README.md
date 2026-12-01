@@ -20,6 +20,9 @@ counter-offer and export files.
 - **Exports** generate a Markdown deal brief and CSV financial ledger directly
   in the browser; deal text and optional API key are handled within the app
   session.
+- **Contract uploads** extract text from PDF, DOCX (including table text), and
+  TXT files, then populate the analysis input. The audit also pairs detected
+  contract risks with creator-friendly clause redlines.
 
 ## Run locally
 
@@ -28,10 +31,11 @@ pip install -r requirements.txt
 streamlit run app.py --server.port 8501
 ```
 
-Choose any of the three sample deals in the sidebar or paste a sponsorship
-offer. An optional Gemini API key enables structured contract extraction;
-without one, the deterministic local analyzer is available. Pricing and tax
-figures are estimates, not legal, tax, or financial advice.
+Choose any of the three sample deals in the sidebar, paste a sponsorship offer,
+or upload a PDF, DOCX, or TXT contract. An optional Gemini API key enables
+structured contract extraction; without one, the deterministic local analyzer
+is available. Pricing and tax figures are estimates, not legal, tax, or
+financial advice.
 
 ## AI & Tools Disclosure
 
