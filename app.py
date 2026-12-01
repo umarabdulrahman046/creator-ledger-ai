@@ -358,20 +358,24 @@ def analyze_with_gemini(text: str, api_key: str) -> tuple[DealAnalysis, str]:
 def calculate_fair_rate(
     metrics: dict[str, float], deal: DealAnalysis, rush: bool
 ) -> tuple[float, dict[str, float]]:
-    """Apply the requested CPM formula and clearly itemized contract surcharges."""
+    """Apply simple, base-value surcharge multipliers and itemize the valuation."""
     base = (
         metrics["views"] / 1000
         * metrics["cpm"]
         * (1 + metrics["engagement"] / 10)
         * deal.deliverables_count
     )
-    usage_pct = 0.25 * (deal.usage_rights_months / 3)
+    usage_pct = (
+        1.0
+        if deal.usage_rights_months >= 999
+        else 0.25 * (deal.usage_rights_months / 3)
+    )
     exclusivity_pct = 0.20 if deal.exclusivity_months > 1 else 0.0
     rush_pct = 0.25 if rush else 0.0
     usage_surcharge = base * usage_pct
-    exclusivity_surcharge = (base + usage_surcharge) * exclusivity_pct
-    rush_fee = (base + usage_surcharge + exclusivity_surcharge) * rush_pct
-    fair_rate = base + usage_surcharge + exclusivity_surcharge + rush_fee
+    exclusivity_surcharge = base * exclusivity_pct
+    rush_fee = base * rush_pct
+    fair_rate = base * (1 + usage_pct + exclusivity_pct + rush_pct)
     return fair_rate, {
         "Base deliverable rate": base,
         "Usage uplift": usage_pct,
@@ -586,6 +590,91 @@ def render_kpi_grid(items: list[tuple[str, str]]) -> None:
     st.markdown(f'<div class="kpi-grid">{cards}</div>', unsafe_allow_html=True)
 
 
+def render_underwriting_dossier(deal: DealAnalysis | None, score: int | None) -> None:
+    """Render the executive deal identity and terms ahead of the report tabs."""
+    if deal is None:
+        title = "Awaiting contract — Sponsorship Valuation & Risk Audit"
+        status, status_class = "AWAITING ANALYSIS", "status-pending"
+        deliverables, usage, exclusivity, payment = "—", "—", "—", "—"
+    else:
+        title = f"{deal.brand_name} — Sponsorship Valuation & Risk Audit"
+        if score is not None and score <= 44:
+            status, status_class = "REJECT / COUNTER", "status-reject"
+        elif score is not None and score <= 74:
+            status, status_class = "REDLINE REQUIRED", "status-redline"
+        else:
+            status, status_class = "CLEARED TO SIGN", "status-cleared"
+        deliverables = f"{deal.deliverables_count} deliverables"
+        usage = "Perpetual" if deal.usage_rights_months >= 999 else f"{deal.usage_rights_months} months"
+        exclusivity = f"{deal.exclusivity_months} months"
+        payment = f"Net-{deal.payment_terms_days}"
+
+    metadata = (
+        ("DELIVERABLES", deliverables),
+        ("USAGE RIGHTS", usage),
+        ("EXCLUSIVITY", exclusivity),
+        ("PAYMENT TERMS", payment),
+    )
+    meta_html = "".join(
+        '<div class="dossier-meta-item">'
+        f'<div class="dossier-meta-label">{label}</div>'
+        f'<div class="dossier-meta-value">{html.escape(value)}</div>'
+        "</div>"
+        for label, value in metadata
+    )
+    st.markdown(
+        '<div class="dossier-card">'
+        '<div class="dossier-kicker">UNDERWRITING DOSSIER · REPORT #CL-2026</div>'
+        '<div class="dossier-heading">'
+        f'<div class="dossier-title">{html.escape(title)}</div>'
+        f'<div class="status-pill {status_class}">{status}</div>'
+        "</div>"
+        f'<div class="dossier-meta">{meta_html}</div>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_valuation_audit(
+    rate_parts: dict[str, float],
+    fair_rate: float,
+    offered_fee: float,
+    underpayment_gap: float,
+) -> None:
+    """Render the institutional valuation inputs and fee reconciliation."""
+    rows = [
+        ("Base Media Value (Views × CPM × Engagement)", rate_parts["Base deliverable rate"], ""),
+        (
+            "Commercial Usage / Whitelisting Surcharge",
+            rate_parts["Usage rights surcharge"],
+            f"{rate_parts['Usage uplift']:.0%}",
+        ),
+        (
+            "Category Exclusivity Surcharge",
+            rate_parts["Exclusivity surcharge"],
+            f"{rate_parts['Exclusivity uplift']:.0%}",
+        ),
+        ("Rush Turnaround Surcharge", rate_parts["Rush fee"], f"{rate_parts['Rush uplift']:.0%}"),
+    ]
+    body = "".join(
+        "<tr>"
+        f"<td>{html.escape(label)}"
+        + (f' <span class="valuation-rate">({multiplier})</span>' if multiplier else "")
+        + f"</td><td>${amount:,.2f}</td></tr>"
+        for label, amount, multiplier in rows
+    )
+    st.markdown(
+        '<div class="valuation-table-wrap"><table class="valuation-table">'
+        "<thead><tr><th>LINE-ITEM VALUATION AUDIT</th><th>USD</th></tr></thead>"
+        "<tbody>"
+        f'{body}<tr class="valuation-total"><td>Total Institutional Valuation</td><td>${fair_rate:,.2f}</td></tr>'
+        f'<tr class="valuation-offer"><td>Brand Offered Fee</td><td>${offered_fee:,.2f}</td></tr>'
+        f'<tr class="valuation-gap"><td>Net Creator Underpayment Gap</td><td>${underpayment_gap:,.2f}</td></tr>'
+        "</tbody></table></div>",
+        unsafe_allow_html=True,
+    )
+
+
 st.set_page_config(
     page_title="CreatorLedger AI",
     page_icon="📊",
@@ -667,6 +756,39 @@ st.markdown(
     .fee-amount { margin:.5rem 0; color:#F8FAFC; font:700 1.35rem 'Roboto Mono',monospace;
         white-space:nowrap; font-variant-numeric:tabular-nums; }
     .fee-subtitle { color:#CBD5E1; font-size:.78rem; }
+    .dossier-card { margin:.55rem 0 1rem; padding:1rem 1.1rem; background:#0F172A;
+        border:1px solid #1E293B; border-radius:12px; }
+    .dossier-kicker { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace;
+        letter-spacing:.12em; }
+    .dossier-heading { display:flex; align-items:flex-start; justify-content:space-between;
+        gap:12px; margin:.6rem 0 1rem; }
+    .dossier-title { min-width:0; color:#F8FAFC; font-size:1.04rem; font-weight:750;
+        line-height:1.4; overflow-wrap:anywhere; }
+    .status-pill { flex:0 0 auto; padding:.38rem .6rem; border:1px solid currentColor;
+        border-radius:999px; font:700 .64rem 'Roboto Mono',monospace; white-space:nowrap; }
+    .status-reject { color:#F87171; background:rgba(239,68,68,.10); }
+    .status-redline { color:#FBBF24; background:rgba(245,158,11,.10); }
+    .status-cleared { color:#34D399; background:rgba(16,185,129,.10); }
+    .status-pending { color:#94A3B8; background:rgba(148,163,184,.08); }
+    .dossier-meta { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px; }
+    .dossier-meta-item { min-width:0; padding-top:.7rem; border-top:1px solid #1E293B; }
+    .dossier-meta-label { color:#94A3B8; font:700 .6rem 'Roboto Mono',monospace;
+        letter-spacing:.06em; }
+    .dossier-meta-value { margin-top:.3rem; color:#E2E8F0; font:500 .72rem 'Roboto Mono',monospace;
+        line-height:1.35; overflow-wrap:anywhere; }
+    .valuation-table-wrap { overflow-x:auto; margin:.6rem 0 1rem; border:1px solid #1E293B;
+        border-radius:10px; background:#0F172A; }
+    .valuation-table { width:100%; border-collapse:collapse; font-size:.79rem; }
+    .valuation-table th, .valuation-table td { padding:.68rem .8rem; border-bottom:1px solid #1E293B; }
+    .valuation-table th { color:#94A3B8; font:700 .65rem 'Roboto Mono',monospace;
+        letter-spacing:.06em; text-align:left; }
+    .valuation-rate { color:#94A3B8; font:500 .68rem 'Roboto Mono',monospace; white-space:nowrap; }
+    .valuation-table td:last-child, .valuation-table th:last-child { text-align:right;
+        white-space:nowrap; font-family:'Roboto Mono',monospace; font-variant-numeric:tabular-nums; }
+    .valuation-table tr:last-child td { border-bottom:0; }
+    .valuation-total td { color:#34D399; font-weight:800; border-top:1px solid #334155; }
+    .valuation-offer td { color:#FCA5A5; }
+    .valuation-gap td { color:#FCD34D; font-weight:750; }
     .kpi-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin:.5rem 0 1rem; }
     .kpi-card { min-width:0; background:#0F172A; border:1px solid #1E293B;
         border-radius:10px; padding:14px; }
@@ -699,6 +821,9 @@ st.markdown(
     .redline-text { color:#E2E8F0; font-size:.86rem; line-height:1.5; overflow-wrap:anywhere; }
     .st-key-sticky_action_footer { position:sticky; bottom:0; z-index:50; background:#0B1120;
         border-top:1px solid #1E293B; padding:12px 0; margin-top:.8rem; }
+    .st-key-sticky_action_footer button, .st-key-sticky_action_footer [data-testid="stDownloadButton"] button {
+        white-space:nowrap !important; text-overflow:clip !important; overflow:visible !important;
+        font-size:.78rem !important; }
     .stButton > button { border-radius:10px; font-weight:650; }
     .stButton > button[kind="primary"] { background:#10B981; border-color:#10B981;
         color:#06281E !important; font-weight:800;
@@ -719,6 +844,9 @@ st.markdown(
         .workspace-badge { grid-column:1 / -1; grid-row:2; justify-self:start; }
         .user-pill { grid-column:2; grid-row:1; }
         .fee-grid, .kpi-grid, .redline-grid { grid-template-columns:minmax(0, 1fr); }
+        .dossier-meta { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+        .dossier-heading { flex-direction:column; }
+        .fee-amount { font-size:1.12rem; }
         .verdict-badge { white-space:normal; }
     }
     </style>
@@ -944,7 +1072,10 @@ if "analysis" in st.session_state:
     score = max(0, min(100, score))
     denominator = max((metrics["views"] / 1000.0) * deal.deliverables_count, 0.1)
     effective_cpm = deal.offered_fee / denominator
-    target_cpm = round(fair_rate / denominator, 2)
+    target_cpm = fair_rate / denominator
+    deal_signature = hashlib.md5(
+        f"{deal.brand_name}_{deal.offered_fee}_{fair_rate}_{deal.deliverables_count}".encode()
+    ).hexdigest()[:8]
     verdict, verdict_color = (
         ("PREDATORY", "#EF4444") if score <= 44
         else ("FAIR / REDLINES NEEDED", "#F59E0B") if score <= 74
@@ -956,9 +1087,11 @@ else:
     analyzed_text = ""
     brand_category = "General / other"
     flags = []
+    deal_signature = None
 
 with col_report:
     st.markdown('<div class="eyebrow">03 / INTELLIGENCE REPORT</div>', unsafe_allow_html=True)
+    render_underwriting_dossier(deal, score if deal is not None else None)
     if deal is None:
         st.markdown(
             '<div class="glass-card"><div class="eyebrow">EXECUTIVE READINESS</div>'
@@ -1049,6 +1182,9 @@ with col_report:
                 "</div>",
                 unsafe_allow_html=True,
             )
+
+            st.markdown("#### Line-Item Valuation Audit")
+            render_valuation_audit(rate_parts, fair_rate, deal.offered_fee, gap)
 
             st.markdown("#### CPM Benchmarking · Rates per 1,000 views")
             benchmark = go.Figure(
@@ -1228,7 +1364,7 @@ with col_report:
                 "Edit before sending",
                 value=counter_email_text,
                 height=280,
-                key="counter_email",
+                key=f"counter_email_{deal_signature}",
             )
             counter_email_text = editable_email
             pdf_bytes = build_pdf_report(deal, fair_rate, score, flags, editable_email, metrics)
@@ -1264,8 +1400,9 @@ with col_report:
         <!doctype html><html><body style="margin:0;background:transparent;font-family:Arial,sans-serif">
         <button id="copy-email" {'disabled' if not counter_email_text else ''} style="
             width:100%;height:44px;border:1px solid #334155;border-radius:10px;
-            background:#0F172A;color:#F8FAFC;font-size:14px;font-weight:700;cursor:pointer">
-            📋 Copy Negotiation Email
+            background:#0F172A;color:#F8FAFC;font-size:13px;font-weight:700;cursor:pointer;
+            white-space:nowrap">
+            📋 Copy Email
         </button>
         <div id="copy-status" role="status" style="text-align:center;color:#34D399;font-size:12px;padding-top:3px"></div>
         <script>
@@ -1289,7 +1426,7 @@ with col_report:
             components.html(copy_button_html, height=56, scrolling=False)
         with footer_cols[1]:
             st.download_button(
-                "📄 Export PDF Report",
+                "📄 Export PDF",
                 data=pdf_bytes,
                 file_name=f"{safe_brand}-intelligence-report.pdf",
                 mime="application/pdf",
