@@ -574,6 +574,18 @@ def build_pdf_report(
     return bytes(pdf.output())
 
 
+def render_kpi_grid(items: list[tuple[str, str]]) -> None:
+    """Render compact two-column financial KPIs without metric-value ellipsis."""
+    cards = "".join(
+        '<div class="kpi-card">'
+        f'<div class="kpi-label">{html.escape(label.upper())}</div>'
+        f'<div class="kpi-value">{html.escape(value)}</div>'
+        "</div>"
+        for label, value in items
+    )
+    st.markdown(f'<div class="kpi-grid">{cards}</div>', unsafe_allow_html=True)
+
+
 st.set_page_config(
     page_title="CreatorLedger AI",
     page_icon="📊",
@@ -614,7 +626,9 @@ st.markdown(
     :root { color-scheme: dark; }
     .stApp { background: #0B1120; color: #F8FAFC; font-family: 'Plus Jakarta Sans', sans-serif; }
     [data-testid="stSidebar"] { background: #020617; border-right: 1px solid #1E293B; }
-    .block-container { max-width: 1800px; padding-top: 1rem; }
+    .block-container { padding-top: 2.25rem !important; padding-bottom: 4rem !important;
+        max-width: 1600px !important; }
+    header[data-testid="stHeader"] { background: transparent !important; height: 2rem !important; }
     h1, h2, h3, h4, p, label, .stMarkdown { color: #F8FAFC; }
     [data-testid="stMetric"] { background: #0F172A; border: 1px solid #1E293B;
         border-radius: 12px; padding: 14px 16px; min-width: 0; }
@@ -648,11 +662,18 @@ st.markdown(
         margin-top:-.55rem; margin-bottom:.8rem; }
     .glass-card, .fee-card { background:#0F172A; border:1px solid #1E293B;
         border-radius:12px; padding:1rem 1.1rem; min-width:0; }
-    .fee-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .fee-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
     .fee-label { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace; letter-spacing:.1em; }
-    .fee-amount { margin:.5rem 0; color:#F8FAFC; font:700 clamp(1rem, 2.4vw, 1.55rem) 'Roboto Mono',monospace;
-        white-space:nowrap; }
+    .fee-amount { margin:.5rem 0; color:#F8FAFC; font:700 1.35rem 'Roboto Mono',monospace;
+        white-space:nowrap; font-variant-numeric:tabular-nums; }
     .fee-subtitle { color:#CBD5E1; font-size:.78rem; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; margin:.5rem 0 1rem; }
+    .kpi-card { min-width:0; background:#0F172A; border:1px solid #1E293B;
+        border-radius:10px; padding:14px; }
+    .kpi-label { color:#94A3B8; font:700 .7rem 'Plus Jakarta Sans',sans-serif;
+        letter-spacing:.04em; line-height:1.35; text-transform:uppercase; }
+    .kpi-value { margin-top:.4rem; color:#F8FAFC; font:600 1.2rem 'Roboto Mono',monospace;
+        white-space:nowrap; font-variant-numeric:tabular-nums; }
     .lowball-banner { width:100%; box-sizing:border-box; margin:.35rem 0 .9rem; padding:12px 16px;
         background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.35);
         color:#F87171; border-radius:10px; font-weight:700; }
@@ -668,7 +689,11 @@ st.markdown(
     .risk-compliant { border-left-color:#10B981; } .risk-compliant .risk-badge { color:#34D399; }
     .redline-card { margin:.75rem 0; padding:1rem; background:#0F172A; border:1px solid #1E293B;
         border-radius:12px; }
-    .redline-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .redline-grid { display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; }
+    .redline-original, .redline-replacement { padding:.85rem 1rem; border-radius:8px;
+        border:1px solid #1E293B; }
+    .redline-original { background:rgba(239,68,68,.08); }
+    .redline-replacement { background:rgba(16,185,129,.08); }
     .redline-label { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace;
         letter-spacing:.08em; margin-bottom:.4rem; }
     .redline-text { color:#E2E8F0; font-size:.86rem; line-height:1.5; overflow-wrap:anywhere; }
@@ -693,7 +718,7 @@ st.markdown(
         .top-nav { grid-template-columns:1fr auto; }
         .workspace-badge { grid-column:1 / -1; grid-row:2; justify-self:start; }
         .user-pill { grid-column:2; grid-row:1; }
-        .fee-grid, .redline-grid { grid-template-columns:1fr; }
+        .fee-grid, .kpi-grid, .redline-grid { grid-template-columns:minmax(0, 1fr); }
         .verdict-badge { white-space:normal; }
     }
     </style>
@@ -821,7 +846,7 @@ with col_ingest:
         unsafe_allow_html=True,
     )
     analyze_clicked = st.button(
-        "⚡ Analyze & Price Deal (Ctrl+Enter)",
+        "⚡ Analyze & Price Deal",
         type="primary",
         use_container_width=True,
     )
@@ -941,10 +966,14 @@ with col_report:
             "<p>Set your creator profile, paste an offer or upload a contract, then run the analysis.</p></div>",
             unsafe_allow_html=True,
         )
-        readiness = st.columns(2)
-        readiness[0].metric("Audience baseline", f"{metrics['views']:,.0f} views")
-        readiness[1].metric("Engagement", f"{metrics['engagement']:.1f}%")
-        readiness[0].metric("Baseline CPM", f"${metrics['cpm']:.2f}")
+        render_kpi_grid(
+            [
+                ("Audience baseline", f"{metrics['views']:,.0f} views"),
+                ("Engagement", f"{metrics['engagement']:.1f}%"),
+                ("Baseline CPM", f"${metrics['cpm']:.2f}"),
+                ("Analysis status", "Awaiting contract"),
+            ]
+        )
 
     if deal is not None:
         st.caption(f"Analysis source: {st.session_state['analysis_source']}")
@@ -972,57 +1001,54 @@ with col_report:
             st.info("Your deal verdict, rate benchmarks, and payout scenario will appear here after analysis.")
         else:
             st.subheader(f"{deal.brand_name} · Deal verdict")
-            gauge_col, fee_col = st.columns([0.72, 1.5], gap="medium", vertical_alignment="center")
-            with gauge_col:
-                gauge = go.Figure(
-                    go.Pie(
-                        labels=["Score", "Remaining"],
-                        values=[score, 100 - score],
-                        hole=0.74,
-                        sort=False,
-                        direction="clockwise",
-                        marker={"colors": [verdict_color, "#1E293B"]},
-                        textinfo="none",
-                        hoverinfo="skip",
-                        showlegend=False,
-                    )
-                )
-                gauge.update_layout(
-                    height=210,
-                    margin=dict(l=0, r=0, t=0, b=0),
-                    paper_bgcolor="rgba(0,0,0,0)",
+            gauge = go.Figure(
+                go.Pie(
+                    labels=["Score", "Remaining"],
+                    values=[score, 100 - score],
+                    hole=0.74,
+                    sort=False,
+                    direction="clockwise",
+                    marker={"colors": [verdict_color, "#1E293B"]},
+                    textinfo="none",
+                    hoverinfo="skip",
                     showlegend=False,
-                    annotations=[
-                        {
-                            "text": f"<b>{score}</b><br>/100",
-                            "x": 0.5,
-                            "y": 0.5,
-                            "showarrow": False,
-                            "font": {"family": "Roboto Mono", "size": 25, "color": "#F8FAFC"},
-                        }
-                    ],
                 )
-                st.plotly_chart(gauge, use_container_width=True, config={"displayModeBar": False})
-                st.markdown(
-                    f'<div class="verdict-badge" style="color:{verdict_color}">{verdict}</div>',
-                    unsafe_allow_html=True,
-                )
-            with fee_col:
-                offer_delta = (
-                    (fair_rate / deal.offered_fee - 1) * 100 if deal.offered_fee > 0 else None
-                )
-                delta_label = f"{offer_delta:+.0f}% vs offer" if offer_delta is not None else "No fee offered"
-                st.markdown(
-                    '<div class="fee-grid">'
-                    '<div class="fee-card"><div class="fee-label">RECOMMENDED FEE</div>'
-                    f'<div class="fee-amount">${fair_rate:,.2f}</div>'
-                    f'<div class="fee-subtitle">{delta_label}</div></div>'
-                    '<div class="fee-card"><div class="fee-label">BRAND\'S OFFER</div>'
-                    f'<div class="fee-amount">${deal.offered_fee:,.2f}</div>'
-                    f'<div class="fee-subtitle">Effective CPM ${effective_cpm:.2f}</div></div>'
-                    "</div>",
-                    unsafe_allow_html=True,
-                )
+            )
+            gauge.update_layout(
+                height=200,
+                margin=dict(t=10, b=10, l=10, r=10),
+                paper_bgcolor="rgba(0,0,0,0)",
+                showlegend=False,
+                annotations=[
+                    {
+                        "text": f"<b>{score}</b>/100",
+                        "x": 0.5,
+                        "y": 0.5,
+                        "showarrow": False,
+                        "font": {"family": "Roboto Mono", "size": 25, "color": "#F8FAFC"},
+                    }
+                ],
+            )
+            st.plotly_chart(gauge, use_container_width=True, config={"displayModeBar": False})
+            st.markdown(
+                f'<div class="verdict-badge" style="color:{verdict_color}">{verdict}</div>',
+                unsafe_allow_html=True,
+            )
+            offer_delta = (
+                (fair_rate / deal.offered_fee - 1) * 100 if deal.offered_fee > 0 else None
+            )
+            delta_label = f"{offer_delta:+.0f}% vs offer" if offer_delta is not None else "No fee offered"
+            st.markdown(
+                '<div class="fee-grid">'
+                '<div class="fee-card"><div class="fee-label">RECOMMENDED FEE</div>'
+                f'<div class="fee-amount">${fair_rate:,.2f}</div>'
+                f'<div class="fee-subtitle">{delta_label}</div></div>'
+                '<div class="fee-card"><div class="fee-label">BRAND\'S OFFER</div>'
+                f'<div class="fee-amount">${deal.offered_fee:,.2f}</div>'
+                f'<div class="fee-subtitle">Effective CPM ${effective_cpm:.2f}</div></div>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
 
             st.markdown("#### CPM Benchmarking · Rates per 1,000 views")
             benchmark = go.Figure(
@@ -1061,12 +1087,14 @@ with col_report:
             st.success(
                 f"If you negotiate this up by +{uplift_pct}%, you earn an extra ${extra_revenue:,.2f}."
             )
-            payout_cols = st.columns(2)
-            payout_cols[0].metric("50% upfront deposit", f"${fair_rate * .5:,.2f}")
-            payout_cols[1].metric("50% on delivery", f"${fair_rate * .5:,.2f}")
-            payout_cols = st.columns(2)
-            payout_cols[0].metric("2.9% processing estimate", f"${deal.offered_fee * .029:,.2f}")
-            payout_cols[1].metric("25% tax reserve", f"${fair_rate * .25:,.2f}")
+            render_kpi_grid(
+                [
+                    ("50% upfront deposit", f"${fair_rate * .5:,.2f}"),
+                    ("50% on delivery", f"${fair_rate * .5:,.2f}"),
+                    ("2.9% processing estimate", f"${deal.offered_fee * .029:,.2f}"),
+                    ("25% tax reserve", f"${fair_rate * .25:,.2f}"),
+                ]
+            )
             st.caption("Milestones use the recommended target rate; processing and tax figures are estimates.")
 
     with risk_tab:
@@ -1156,9 +1184,9 @@ with col_report:
                         recommended_clause = redline["Recommended Creator Redline"]
                         st.markdown(
                             '<div class="redline-card"><div class="redline-grid">'
-                            '<div><div class="redline-label">ORIGINAL RISKY CLAUSE</div>'
+                            '<div class="redline-original"><div class="redline-label">ORIGINAL RISKY CLAUSE</div>'
                             f'<div class="redline-text">{html.escape(original_clause)}</div></div>'
-                            '<div><div class="redline-label">CREATOR-SAFE REPLACEMENT</div>'
+                            '<div class="redline-replacement"><div class="redline-label">CREATOR-SAFE REPLACEMENT</div>'
                             f'<div class="redline-text">{html.escape(recommended_clause)}</div></div>'
                             "</div></div>",
                             unsafe_allow_html=True,
@@ -1187,15 +1215,13 @@ with col_report:
             st.info("Your counter-offer and downloadable intelligence report will appear here after analysis.")
         else:
             st.subheader("Creator Counter-Offer")
-            summary_cols = st.columns(2)
-            summary_cols[0].metric("Brand Offer", f"${deal.offered_fee:,.2f}")
-            summary_cols[1].metric("Fair-Market Target", f"${fair_rate:,.2f}")
-            summary_cols = st.columns(2)
-            summary_cols[0].metric("Estimated Gap", f"${gap:,.2f}")
-            summary_cols[1].metric(
-                "Est. Net from Brand Offer",
-                f"${deal.offered_fee * (1 - 0.029 - 0.25):,.2f}",
-                help="After estimated 2.9% processing fee and 25% tax reserve.",
+            render_kpi_grid(
+                [
+                    ("Brand Offer", f"${deal.offered_fee:,.2f}"),
+                    ("Fair-Market Target", f"${fair_rate:,.2f}"),
+                    ("Estimated Gap", f"${gap:,.2f}"),
+                    ("Est. Net from Brand Offer", f"${deal.offered_fee * (1 - 0.029 - 0.25):,.2f}"),
+                ]
             )
             counter_email_text = counter_email(deal, fair_rate, flags, metrics)
             editable_email = st.text_area(
@@ -1209,14 +1235,14 @@ with col_report:
             safe_brand = re.sub(r"[^A-Za-z0-9_-]+", "-", deal.brand_name).strip("-").lower() or "deal"
             download_cols = st.columns(2)
             download_cols[0].download_button(
-                "Download Brief (.md)",
+                "📄 Deal Brief (.md)",
                 data=build_markdown(deal, fair_rate, score, flags),
                 file_name=f"{safe_brand}-deal-brief.md",
                 mime="text/markdown",
                 use_container_width=True,
             )
             download_cols[1].download_button(
-                "Download Ledger (.csv)",
+                "📊 Ledger (.csv)",
                 data=build_ledger_csv(deal, fair_rate),
                 file_name="creatorledger-financial-ledger.csv",
                 mime="text/csv",
