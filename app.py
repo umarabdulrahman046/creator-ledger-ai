@@ -7,13 +7,17 @@ import hashlib
 import html
 import io
 import math
+import random
 import re
 from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
+import plotly.graph_objects as go
+import plotly.graph_objects as go
 import streamlit as st
 from docx import Document
+from fpdf import FPDF
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
@@ -67,6 +71,20 @@ PRESETS = (
 
 def _set_preset(text: str) -> None:
     st.session_state["deal_text"] = text
+
+
+def _set_random_contract() -> None:
+    offers = (
+        "Brand: Northstar Audio. Offer: $2,400 for 2 short-form videos and 1 story. "
+        "Payment is Net-30. Organic repost rights are limited to 30 days. Include #ad.",
+        "Brand: HarborPay. Offer: $4,800 for 1 dedicated YouTube review. "
+        "The brand requests 90-day category exclusivity and Net-60 payment. Include #ad.",
+        "Brand: Trail & Tide. Offer: $1,650 for 3 Instagram Reels due in 5 days. "
+        "The brand requests 3-month paid usage rights and offers no upfront deposit.",
+        "Brand: Orbit Wellness. Offer: $3,200 for 1 YouTube integration and 2 TikToks. "
+        "The brand requests perpetual whitelisting rights, Net-45 payment, and clear #ad disclosure.",
+    )
+    st.session_state["deal_text"] = random.choice(offers)
 
 
 def _first_int(pattern: str, text: str, default: int = 0) -> int:
@@ -386,7 +404,12 @@ def safety_score(deal: DealAnalysis, fair_rate: float, rush: bool) -> int:
     return max(0, min(100, score))
 
 
-def counter_email(deal: DealAnalysis, fair_rate: float, risk_flags: list[str]) -> str:
+def counter_email(
+    deal: DealAnalysis,
+    fair_rate: float,
+    risk_flags: list[str],
+    metrics: dict[str, float] | None = None,
+) -> str:
     """Build a ready-to-send offer with the calculated rate and non-negotiable fixes."""
     fixes = [
         "Please limit usage to a clearly defined, time-limited license and price paid-media/whitelisting rights separately."
@@ -404,6 +427,12 @@ def counter_email(deal: DealAnalysis, fair_rate: float, risk_flags: list[str]) -
         "Please confirm the requested turnaround and add a 25% rush fee for delivery within 72 hours."
         if any("rush" in flag.lower() for flag in risk_flags)
         else None,
+        "Please limit any morality or conduct clause to objectively verifiable campaign-related misconduct, with notice and a cure period."
+        if any("morality" in flag.lower() or "conduct clause" in flag.lower() for flag in risk_flags)
+        else None,
+        "Please remove this age-restricted category from the campaign or require verified 21+ audience targeting."
+        if any("brand-safety mismatch" in flag.lower() for flag in risk_flags)
+        else None,
     ]
     requested_fixes = "\n".join(f"- {item}" for item in fixes if item)
     opening = (
@@ -411,10 +440,17 @@ def counter_email(deal: DealAnalysis, fair_rate: float, risk_flags: list[str]) -
         if deal.suggested_counter_email.strip()
         else f"Thanks for reaching out about the {deal.brand_name} partnership."
     )
+    audience_context = ""
+    if metrics:
+        audience_context = (
+            f" My channel averages {metrics['views']:,.0f} views per video with "
+            f"{metrics['engagement']:.1f}% engagement and a ${metrics['cpm']:.2f} baseline CPM. "
+        )
     return (
         f"Hi {deal.brand_name} team,\n\n{opening}\n\n"
         f"For the proposed {deal.deliverables_count} deliverable(s), my rate is "
         f"${fair_rate:,.2f}, based on the scope, audience, and requested rights. "
+        f"{audience_context}"
         "Could you please update the agreement to reflect this rate and the following terms?\n\n"
         f"{requested_fixes or '- Please confirm the scope, usage, payment, and disclosure terms in writing.'}\n\n"
         "I’m happy to move forward once we align on the revised terms. Thanks!\n\nBest,\n[Your name]"
@@ -458,102 +494,174 @@ def build_ledger_csv(deal: DealAnalysis, rate: float) -> str:
     return buffer.getvalue()
 
 
-st.set_page_config(
-    page_title="CreatorLedger AI",
-    page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+def detect_brand_category(selected: str, contract_text: str) -> str:
+    if selected != "Auto-Detect from Contract":
+        return selected
+    lowered = contract_text.lower()
+    if re.search(r"\b(alcohol|beer|wine|spirits|liquor|gambling|casino|betting|crypto)\b", lowered):
+        return "Alcohol / Gambling / Crypto"
+    if re.search(r"\b(fintech|saas|bank|payments|software|finance)\b", lowered):
+        return "Fintech / SaaS"
+    if re.search(r"\b(e-?commerce|lifestyle|fashion|beauty|retail|shop)\b", lowered):
+        return "E-Commerce / Lifestyle"
+    return "General / other"
+
+
+def extract_perpetual_clauses(contract_text: str) -> list[str]:
+    clauses = re.split(r"(?<=[.!?])\s+|\n+", contract_text)
+    pattern = re.compile(
+        r"\b(perpetual|in perpetuity|irrevocable|paid[- ]ad.{0,50}whitelist|"
+        r"whitelist.{0,50}(?:unpaid|without (?:an )?additional fee))\b",
+        flags=re.IGNORECASE,
+    )
+    return [clause.strip() for clause in clauses if pattern.search(clause)]
+
+
+def build_pdf_report(
+    deal: DealAnalysis,
+    fair_rate: float,
+    score: int,
+    risk_flags: list[str],
+    counter_offer: str,
+    metrics: dict[str, float],
+) -> bytes:
+    """Build a compact Latin-1-safe intelligence report in memory."""
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.add_page()
+
+    def safe_text(text: str) -> str:
+        return text.encode("latin-1", "replace").decode("latin-1")
+
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.multi_cell(
+        0,
+        10,
+        safe_text("CreatorLedger AI - Deal Intelligence Report"),
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "", 11)
+    details = [
+        f"Brand: {deal.brand_name}",
+        f"Deal safety score: {score}/100",
+        f"Offered fee: ${deal.offered_fee:,.2f}",
+        f"Recommended target rate: ${fair_rate:,.2f}",
+        f"Deliverables: {deal.deliverables_count}",
+        f"Creator metrics: {metrics['views']:,.0f} average views, "
+        f"{metrics['engagement']:.1f}% engagement, ${metrics['cpm']:.2f} baseline CPM",
+        f"Usage rights: {'Perpetual' if deal.usage_rights_months >= 999 else f'{deal.usage_rights_months} months'}",
+        f"Exclusivity: {deal.exclusivity_months} months",
+        f"Payment: Net-{deal.payment_terms_days}",
+        f"FTC disclosure: {'Compliant' if deal.ftc_compliant else 'Needs review'}",
+    ]
+    for detail in details:
+        pdf.multi_cell(0, 7, safe_text(detail), new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.multi_cell(0, 8, safe_text("Risk flags"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 10)
+    for flag in risk_flags or ["No major risks detected"]:
+        pdf.multi_cell(0, 6, safe_text(f"- {flag}"), new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.multi_cell(0, 8, safe_text("Counter-offer"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 10)
+    pdf.multi_cell(0, 6, safe_text(counter_offer), new_x="LMARGIN", new_y="NEXT")
+    return bytes(pdf.output())
+
+
+st.set_page_config(page_title="CreatorLedger AI", page_icon="📊", layout="wide")
 
 st.markdown(
     """
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
     :root { color-scheme: dark; }
-    .stApp { background: #0B1120; color: #F8FAFC; }
-    [data-testid="stSidebar"] { background: #0e1624; border-right: 1px solid #202b3d; }
-    .block-container { padding-top: 2rem; max-width: 1440px; }
-    h1, h2, h3 { color: #f3f6fc; }
-    label, .stMarkdown, .stTextInput label, .stNumberInput label, .stTextArea label,
-    [data-testid="stSidebar"] * { color: #F8FAFC !important; }
-    input, textarea, [data-baseweb="input"] input {
-        background-color: #1E293B !important;
-        border: 1px solid #334155 !important;
-        color: #F8FAFC !important;
+    .stApp { background: #0B1120; color: #F8FAFC; font-family: 'Plus Jakarta Sans', sans-serif; }
+    [data-testid="stSidebar"] { background: #0D1524; border-right: 1px solid rgba(51, 65, 85, .65); }
+    .block-container { max-width: 1680px; padding-top: 1.2rem; }
+    h1, h2, h3, h4, p, label, .stMarkdown { color: #F8FAFC; }
+    [data-testid="stMetric"] { background: rgba(17, 24, 39, .78); border: 1px solid rgba(51, 65, 85, .8);
+        border-radius: 14px; padding: 14px 16px; }
+    [data-testid="stMetricLabel"] { color: #9FB0C6 !important; }
+    [data-testid="stMetricValue"] { color: #F8FAFC !important; font-family: 'JetBrains Mono', monospace; }
+    input, textarea, [data-baseweb="input"] input, [data-baseweb="select"] > div {
+        background: #1E293B !important; color: #F8FAFC !important; border-color: #334155 !important;
     }
-    .hero { padding: 1.3rem 1.5rem; border: 1px solid #23334a; border-radius: 16px;
-            background: linear-gradient(120deg, #101c2d, #111a27 60%, #102b2b); margin-bottom: 1rem; }
-    .hero p { color: #9cabc0; margin-bottom: 0; }
-    [data-testid="stMetric"] { background: #111a28; border: 1px solid #233047;
-        border-radius: 12px; padding: 15px 16px; }
-    [data-testid="stMetricLabel"], [data-testid="stMetricValue"] { color: #F8FAFC !important; }
-    [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
-    .risk-card { display: flex; align-items: flex-start; gap: .75rem; padding: .8rem 1rem;
-        margin: .55rem 0; border: 1px solid #263449; border-left-width: 5px;
-        border-radius: 10px; background: #111a28; color: #F8FAFC; }
-    .risk-badge { min-width: 6rem; font-size: .75rem; font-weight: 800; letter-spacing: .08em; }
-    .risk-critical { border-left-color: #FB7185; }
-    .risk-critical .risk-badge { color: #FDA4AF; }
-    .risk-warning { border-left-color: #FBBF24; }
-    .risk-warning .risk-badge { color: #FCD34D; }
-    .risk-compliant { border-left-color: #10B981; }
-    .risk-compliant .risk-badge { color: #6EE7B7; }
-    .financial-summary { padding: 1.1rem 1.25rem; margin: .5rem 0 1.25rem;
-        border: 1px solid #263449; border-radius: 14px;
-        background: linear-gradient(120deg, #111a28, #102b2b); }
-    .financial-summary-title { color: #9cabc0; font-size: .78rem;
-        font-weight: 800; letter-spacing: .1em; margin-bottom: .85rem; }
-    .financial-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 1rem; }
-    .financial-summary-label { display: block; color: #9cabc0; font-size: .8rem; margin-bottom: .25rem; }
-    .financial-summary-value { color: #F8FAFC; font-size: 1.15rem; font-weight: 750; }
-    .stButton > button {
-        background: #1E293B;
-        border: 1px solid #334155;
-        color: #F8FAFC !important;
-    }
-    .stButton > button:hover { background: #334155; color: #F8FAFC !important; }
-    .stButton > button[kind="primary"] {
-        background: #10B981;
-        border: 1px solid #10B981;
-        color: #06281E !important;
-        font-weight: 700;
-    }
-    .stButton > button[kind="primary"]:hover {
-        background: #34D399;
-        border-color: #34D399;
-        color: #06281E !important;
-    }
-    div[data-testid="stAlert"] { border-radius: 10px; }
+    [data-testid="stFileUploader"] section { background: rgba(17, 24, 39, .78);
+        border: 1px dashed #10B981; border-radius: 14px; }
+    .glass-card { background: rgba(17, 24, 39, .78); border: 1px solid rgba(51, 65, 85, .8);
+        border-radius: 16px; padding: 1.2rem 1.35rem; margin: .3rem 0 1rem; }
+    .hero { display:flex; align-items:center; justify-content:space-between; gap:1rem;
+        background:linear-gradient(110deg, rgba(17,24,39,.94), rgba(16,54,49,.78));
+        border:1px solid rgba(51,65,85,.8); border-radius:18px; padding:1.15rem 1.5rem; margin-bottom:1.2rem; }
+    .hero h1 { margin:0; font-size:1.65rem; }
+    .hero p { margin:.25rem 0 0; color:#A6B4C7; }
+    .eyebrow { color:#6EE7B7; font:600 .72rem 'JetBrains Mono',monospace; letter-spacing:.12em; }
+    .mono { font-family:'JetBrains Mono',monospace; }
+    .scan-banner { overflow:hidden; position:relative; border:1px solid rgba(16,185,129,.55);
+        background:rgba(16,185,129,.08); color:#A7F3D0; padding:.75rem 1rem; border-radius:10px;
+        font:600 .82rem 'JetBrains Mono',monospace; }
+    .scan-banner:after { content:''; position:absolute; inset:0 auto 0 -45%; width:35%;
+        background:linear-gradient(90deg,transparent,rgba(16,185,129,.35),transparent);
+        animation:scan 1.8s ease-in-out infinite; }
+    @keyframes scan { to { left:120%; } }
+    .verdict { color:#6EE7B7; font-weight:800; letter-spacing:.08em; }
+    .risk-card { display:flex; gap:.7rem; align-items:flex-start; margin:.55rem 0; padding:.8rem 1rem;
+        background:rgba(17,24,39,.78); border:1px solid rgba(51,65,85,.8); border-left:5px solid;
+        border-radius:11px; color:#F8FAFC; }
+    .risk-badge { min-width:6.5rem; font:700 .72rem 'JetBrains Mono',monospace; letter-spacing:.06em; }
+    .risk-critical { border-left-color:#FB7185; } .risk-critical .risk-badge { color:#FDA4AF; }
+    .risk-warning { border-left-color:#FBBF24; } .risk-warning .risk-badge { color:#FCD34D; }
+    .risk-compliant { border-left-color:#10B981; } .risk-compliant .risk-badge { color:#6EE7B7; }
+    .stButton > button { border-radius:10px; font-weight:650; }
+    .stButton > button[kind="primary"] { background:#10B981; border-color:#10B981;
+        color:#06281E !important; font-weight:800; }
+    .stButton > button[kind="primary"]:hover { background:#34D399; border-color:#34D399; color:#06281E !important; }
+    div[data-testid="stAlert"] { border-radius:11px; }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 st.markdown(
-    '<div class="hero"><h1>CreatorLedger <span style="color:#37d89a">AI</span></h1>'
-    "<p>Sponsorship deal intelligence · creator-first pricing · disclosure risk</p></div>",
+    '<div class="hero"><div><div class="eyebrow">CREATOR FINANCE TERMINAL · LIVE DEAL INTELLIGENCE</div>'
+    '<h1>CreatorLedger <span style="color:#10B981">AI</span></h1>'
+    "<p>Underwrite the deal. Price your influence. Protect your rights.</p></div>"
+    '<div class="mono" style="color:#6EE7B7">CL / COCKPIT</div></div>',
     unsafe_allow_html=True,
 )
 
 if "deal_text" not in st.session_state:
     st.session_state["deal_text"] = ""
-
 if "uploaded_contract_fingerprint" not in st.session_state:
     st.session_state["uploaded_contract_fingerprint"] = None
 
 with st.sidebar:
-    st.subheader("Workspace")
-    api_key = st.text_input("Gemini API key (optional)", type="password", help="Used only for this session.")
-    clean_key = sanitize_api_key(api_key)
-    st.caption("Without a key, the local rule-based analyzer runs instantly.")
-    st.divider()
-    st.subheader("Creator metrics")
-    avg_views = st.number_input("Average views per video", min_value=0, value=50_000, step=1_000)
-    engagement = st.number_input(
-        "Engagement rate (%)", min_value=0.0, max_value=100.0, value=4.5, step=0.1, format="%.1f"
+    st.markdown('<div class="eyebrow">01 / CREATOR PERSONA</div>', unsafe_allow_html=True)
+    api_key = ""
+    with st.expander("🔑 Gemini API Key (Optional)", expanded=False):
+        api_key = st.text_input("Gemini API key", type="password", key="gemini_api_key")
+        st.caption("Optional. If unavailable, analysis uses the deterministic local engine.")
+    clean_key = "".join(ch for ch in (api_key or "") if 32 < ord(ch) < 127)
+
+    avg_views = st.slider("Average Views", 1_000, 2_000_000, 50_000, step=1_000)
+    engagement = st.slider("Engagement Rate (%)", 0.5, 20.0, 4.5, step=0.1, format="%.1f")
+    cpm = st.slider("Niche Base CPM ($)", 5.0, 150.0, 28.0, step=1.0, format="$%.2f")
+    audience = st.selectbox(
+        "Audience Demographic",
+        ["General (18+)", "80% Under 21 (Youth)", "25-44 High-Income Professionals"],
     )
-    cpm = st.number_input("Niche base CPM ($)", min_value=0.0, value=28.0, step=1.0, format="%.2f")
-    st.divider()
-    st.subheader("Try a sample deal")
+    brand_category_choice = st.selectbox(
+        "Brand Category",
+        ["Auto-Detect from Contract", "Fintech / SaaS", "E-Commerce / Lifestyle", "Alcohol / Gambling / Crypto"],
+    )
+
+    st.markdown('<div class="eyebrow">02 / DEAL FLOW</div>', unsafe_allow_html=True)
     for preset in PRESETS:
         st.button(
             preset.label,
@@ -562,268 +670,383 @@ with st.sidebar:
             on_click=_set_preset,
             args=(preset.text,),
         )
+    st.button(
+        "🎲 Randomize Contract",
+        key="random_contract",
+        use_container_width=True,
+        on_click=_set_random_contract,
+    )
 
-uploaded_contract = st.file_uploader(
-    "Or upload a sponsorship contract (.pdf, .docx, .txt)",
-    type=["pdf", "docx", "txt"],
-)
-if uploaded_contract is not None:
-    uploaded_bytes = uploaded_contract.getvalue()
-    fingerprint = hashlib.sha256(
-        uploaded_contract.name.encode("utf-8") + b"\0" + uploaded_bytes
-    ).hexdigest()
-    if fingerprint != st.session_state["uploaded_contract_fingerprint"]:
-        try:
-            extracted_text = extract_contract_text(uploaded_contract.name, uploaded_bytes)
-            if not extracted_text.strip():
-                raise ValueError("No readable text was found in the uploaded document.")
-            st.session_state["deal_text"] = extracted_text
-            st.session_state["uploaded_contract_message"] = (
-                f"Loaded contract text from {uploaded_contract.name}."
-            )
-        except Exception as error:
-            st.session_state["uploaded_contract_message"] = (
-                f"Could not read {uploaded_contract.name}: {error}"
-            )
-        st.session_state["uploaded_contract_fingerprint"] = fingerprint
+col_ingest, col_report = st.columns([1.0, 1.35], gap="large")
 
-if st.session_state.get("uploaded_contract_message"):
-    upload_message = st.session_state["uploaded_contract_message"]
-    if upload_message.startswith("Could not read"):
-        st.error(upload_message)
-    else:
-        st.success(upload_message)
-
-deal_text = st.text_area(
-    "Paste a brand sponsorship email or contract",
-    key="deal_text",
-    height=190,
-    placeholder="Paste the offer, contract terms, or sponsorship email here...",
-)
-analyze_clicked = st.button("Analyze & Price Deal", type="primary", use_container_width=True)
-
-if analyze_clicked:
-    if not deal_text.strip():
-        st.warning("Paste a sponsorship offer or choose a sample deal to continue.")
-    else:
-        st.session_state["analysis_warning"] = None
-        with st.spinner("Extracting terms and checking the deal..."):
+with col_ingest:
+    st.markdown('<div class="eyebrow">03 / DEAL INPUT WORKSPACE</div>', unsafe_allow_html=True)
+    uploaded_contract = st.file_uploader(
+        "Drop a contract or browse (.pdf, .docx, .txt)",
+        type=["pdf", "docx", "txt"],
+        key="contract_upload",
+    )
+    if uploaded_contract is not None:
+        uploaded_bytes = uploaded_contract.getvalue()
+        fingerprint = hashlib.sha256(uploaded_contract.name.encode("utf-8") + b"\0" + uploaded_bytes).hexdigest()
+        if fingerprint != st.session_state["uploaded_contract_fingerprint"]:
             try:
-                if clean_key:
-                    try:
-                        analysis, model_used = analyze_with_gemini(deal_text, clean_key)
-                        analysis_source = f"Live Gemini AI ({model_used})"
-                    except Exception as error:
+                extracted_text = extract_contract_text(uploaded_contract.name, uploaded_bytes)
+                if not extracted_text.strip():
+                    raise ValueError("No readable text was found in the uploaded document.")
+                st.session_state["deal_text"] = extracted_text
+                st.session_state["uploaded_contract_message"] = f"Loaded text from {uploaded_contract.name}."
+            except Exception as error:
+                st.session_state["uploaded_contract_message"] = f"Could not read {uploaded_contract.name}: {error}"
+            st.session_state["uploaded_contract_fingerprint"] = fingerprint
+    upload_message = st.session_state.get("uploaded_contract_message")
+    if upload_message:
+        if upload_message.startswith("Could not read"):
+            st.error(upload_message)
+        else:
+            st.success(upload_message)
+
+    deal_text = st.text_area(
+        "Contract / email / negotiation script",
+        key="deal_text",
+        height=300,
+        placeholder="Paste your brand email, contract terms, or negotiation script here...",
+    )
+    analyze_clicked = st.button(
+        "⚡ Analyze & Price Deal (Ctrl+Enter)",
+        type="primary",
+        use_container_width=True,
+    )
+    st.caption("Upload a contract or paste deal terms. Gemini is optional; local analysis works instantly.")
+
+    if analyze_clicked:
+        if not deal_text.strip():
+            st.warning("Paste or upload a sponsorship offer before running the analysis.")
+        else:
+            st.session_state["analysis_warning"] = None
+            with st.status("Scanning sponsorship terms...", state="running", expanded=False) as scan_status:
+                st.markdown(
+                    '<div class="scan-banner">AI SCAN IN PROGRESS · EXTRACTING TERMS · CHECKING CREATOR RISK</div>',
+                    unsafe_allow_html=True,
+                )
+                try:
+                    if clean_key:
+                        try:
+                            analysis, model_used = analyze_with_gemini(deal_text, clean_key)
+                            analysis_source = f"Live Gemini AI ({model_used})"
+                        except Exception as error:
+                            analysis = analyze_without_ai(deal_text)
+                            analysis_source = "Local rule-based fallback"
+                            error_summary = str(error)[:140] or "Unknown error"
+                            st.session_state["analysis_warning"] = (
+                                f"Gemini unavailable: {error_summary}. Showing local rule-based results."
+                            )
+                    else:
                         analysis = analyze_without_ai(deal_text)
-                        analysis_source = "Local rule-based fallback"
-                        error_summary = str(error)[:140] or "Unknown error"
-                        st.session_state["analysis_warning"] = (
-                            f"Gemini unavailable: {error_summary}. Showing local rule-based results."
-                        )
-                else:
-                    analysis = analyze_without_ai(deal_text)
-                    analysis_source = "Local rule-based engine"
-                st.session_state["analysis"] = analysis.model_dump()
-                st.session_state["analysis_source"] = analysis_source
-                st.session_state["analyzed_text"] = deal_text
-                st.session_state["analyzed_metrics"] = {
-                    "views": float(avg_views),
-                    "engagement": float(engagement),
-                    "cpm": float(cpm),
-                }
-            except Exception as exc:
-                st.error(f"Deal analysis failed: {exc}")
+                        analysis_source = "Local rule-based engine"
+                    st.session_state["analysis"] = analysis.model_dump()
+                    st.session_state["analysis_source"] = analysis_source
+                    st.session_state["analyzed_text"] = deal_text
+                    st.session_state["analysis_metrics"] = {
+                        "views": float(avg_views),
+                        "engagement": float(engagement),
+                        "cpm": float(cpm),
+                    }
+                    st.session_state["analysis_audience"] = audience
+                    st.session_state["analysis_brand_category"] = brand_category_choice
+                    scan_status.update(label="Deal analysis complete", state="complete", expanded=False)
+                except Exception as error:
+                    st.error(f"Deal analysis failed: {error}")
+                    scan_status.update(label="Analysis failed", state="error", expanded=True)
 
-if st.session_state.get("analysis_warning"):
-    st.warning(st.session_state["analysis_warning"])
+    if st.session_state.get("analysis_warning"):
+        st.warning(st.session_state["analysis_warning"])
 
-if "analysis" not in st.session_state:
-    st.info("Choose a sample deal or paste an offer, then select **Analyze & Price Deal**.")
-else:
+if "analysis" in st.session_state:
     deal = DealAnalysis.model_validate(st.session_state["analysis"])
-    metrics = st.session_state["analyzed_metrics"]
+    metrics = st.session_state.get(
+        "analysis_metrics", {"views": 50_000.0, "engagement": 4.5, "cpm": 28.0}
+    )
+    analyzed_text = st.session_state.get("analyzed_text", "")
+    audience_for_deal = st.session_state.get("analysis_audience", "General (18+)")
+    category_choice = st.session_state.get("analysis_brand_category", "Auto-Detect from Contract")
+    brand_category = detect_brand_category(category_choice, analyzed_text)
     rush = bool(
-        re.search(r"\b(?:within|in)\s+72\s+hours\b|\b(?:within|in)\s+48\s+hours\b|\b72-hour\b|\b48-hour\b", st.session_state["analyzed_text"], re.IGNORECASE)
+        re.search(
+            r"\b(?:within|in)\s+(?:24|48|72)\s+hours\b|\b(?:24|48|72)[- ]hour\b",
+            analyzed_text,
+            re.IGNORECASE,
+        )
     )
     fair_rate, rate_parts = calculate_fair_rate(metrics, deal, rush)
     gap = max(0.0, fair_rate - deal.offered_fee)
     score = safety_score(deal, fair_rate, rush)
     flags = list(dict.fromkeys(deal.risk_flags))
-    if deal.usage_rights_months >= 999 and not any("perpetual" in f.lower() for f in flags):
-        flags.append("Perpetual usage or paid-ad whitelisting rights")
-    if deal.payment_terms_days >= 60 and not any("payment" in f.lower() or "net-" in f.lower() for f in flags):
+    if deal.usage_rights_months >= 999 and not any("perpetual" in flag.lower() for flag in flags):
+        flags.append("Perpetual paid-ad whitelisting or usage rights")
+    if deal.payment_terms_days >= 60 and not any("payment" in flag.lower() or "net-" in flag.lower() for flag in flags):
         flags.append(f"Slow payment terms: Net-{deal.payment_terms_days}")
-    if not deal.ftc_compliant and not any("ftc" in f.lower() or "disclosure" in f.lower() for f in flags):
-        flags.append("FTC disclosure is missing or unclear")
-    if deal.usage_rights_months and not any("usage fee" in f.lower() for f in flags):
+    if deal.exclusivity_months > 1 and not any("exclusivity" in flag.lower() for flag in flags):
+        flags.append(f"Category exclusivity for {deal.exclusivity_months} months")
+    if re.search(r"\b(?:no upfront|no deposit|without an upfront)\b", analyzed_text, re.IGNORECASE) and not any(
+        "deposit" in flag.lower() for flag in flags
+    ):
+        flags.append("No upfront deposit is offered")
+    if not deal.ftc_compliant and not any("ftc" in flag.lower() or "disclosure" in flag.lower() for flag in flags):
+        flags.append("FTC disclosure is missing or the contract asks creator to hide #ad")
+    if deal.usage_rights_months and not any("usage fee" in flag.lower() for flag in flags):
         flags.append("Usage rights may be included without a separate usage fee")
-    st.caption(f"Analysis source: {st.session_state['analysis_source']}")
+    morality_clause = bool(
+        re.search(r"\b(?:morality|morals|conduct|reputation)\s+clause\b", analyzed_text, re.IGNORECASE)
+    )
+    if morality_clause and not any("morality" in flag.lower() for flag in flags):
+        flags.append("Broad morality or conduct clause")
+    brand_safety_mismatch = (
+        audience_for_deal == "80% Under 21 (Youth)"
+        and brand_category == "Alcohol / Gambling / Crypto"
+    )
+    if brand_safety_mismatch:
+        flags.append("Brand-safety mismatch: alcohol, gambling, or crypto pitched to an under-21 audience")
+        score = max(0, score - 25)
+    score = max(0, min(100, score))
+    denominator = max((metrics["views"] / 1000.0) * deal.deliverables_count, 0.1)
+    effective_cpm = deal.offered_fee / denominator
+    target_cpm = fair_rate / denominator
+    verdict, verdict_color = (
+        ("PREDATORY", "#FB7185") if score <= 44
+        else ("FAIR / NEEDS REDLINES", "#FBBF24") if score <= 74
+        else ("LUCRATIVE", "#10B981")
+    )
+else:
+    deal = None
+    metrics = {"views": float(avg_views), "engagement": float(engagement), "cpm": float(cpm)}
+    analyzed_text = ""
+    brand_category = "General / other"
+    flags = []
 
-    audit_tab, pricing_tab, counter_tab = st.tabs(
-        ["1 · Deal & FTC Risk Audit", "2 · Fintech Rate & Payout Engine", "3 · Counter-Offer & Export"]
+with col_report:
+    st.markdown('<div class="eyebrow">04 / INTELLIGENCE REPORT</div>', unsafe_allow_html=True)
+    if deal is None:
+        st.markdown(
+            '<div class="glass-card"><div class="eyebrow">EXECUTIVE READINESS</div>'
+            "<h3>Your deal desk is ready</h3>"
+            "<p>Set your creator profile, paste an offer or upload a contract, then run the analysis.</p></div>",
+            unsafe_allow_html=True,
+        )
+        readiness = st.columns(3)
+        readiness[0].metric("Audience baseline", f"{metrics['views']:,.0f} views")
+        readiness[1].metric("Engagement", f"{metrics['engagement']:.1f}%")
+        readiness[2].metric("Baseline CPM", f"${metrics['cpm']:.2f}")
+
+    if deal is not None:
+        st.caption(f"Analysis source: {st.session_state['analysis_source']}")
+        if brand_safety_mismatch:
+            st.error("CRITICAL BRAND-SAFETY MISMATCH · High-risk category pitched to an under-21 audience.")
+
+    verdict_tab, risk_tab, counter_tab = st.tabs(
+        ["1 · Deal Verdict & Valuation", "2 · Red Flags & Perpetual Rights", "3 · Counter-Offer & PDF Export"]
     )
 
-    with audit_tab:
-        st.subheader(f"Deal snapshot · {deal.brand_name}")
-        fee_cards = st.columns(2)
-        fee_cards[0].metric("Offered fee", f"${deal.offered_fee:,.2f}")
-        fee_cards[1].metric("Deliverables", str(deal.deliverables_count))
-        rights_cards = st.columns(2)
-        rights_cards[0].metric(
-            "Usage rights",
-            "Perpetual" if deal.usage_rights_months >= 999 else f"{deal.usage_rights_months} mo",
-        )
-        rights_cards[1].metric("Payment terms", f"Net-{deal.payment_terms_days}")
-        score_cards = st.columns(2)
-        score_cards[0].metric("Deal safety score", f"{score}/100", help="Higher is safer for the creator.")
-        score_cards[1].metric("Exclusivity", f"{deal.exclusivity_months} months")
-        if deal.ftc_compliant:
-            st.success("FTC #ad disclosure: Compliant")
+    with verdict_tab:
+        if deal is None:
+            st.info("Your deal verdict, rate benchmarks, and payout scenario will appear here after analysis.")
         else:
-            st.error("FTC #ad disclosure: Missing / unclear")
-        st.progress(score / 100)
-        st.markdown("#### Contract & disclosure risk review")
-        if not flags:
-            severity = "COMPLIANT" if deal.ftc_compliant else "CRITICAL"
-            message = (
-                "No major contract or disclosure red flags detected."
-                if deal.ftc_compliant
-                else "FTC sponsorship disclosure is missing or unclear."
+            st.subheader(f"{deal.brand_name} · Deal verdict")
+            gauge_col, value_col = st.columns([1.0, 1.15], gap="medium")
+            with gauge_col:
+                gauge = go.Figure(
+                    go.Indicator(
+                        mode="gauge+number",
+                        value=score,
+                        title={"text": "DEAL VERDICT", "font": {"color": "#CBD5E1", "size": 14}},
+                        number={"suffix": "/100", "font": {"color": "#F8FAFC", "size": 34}},
+                        gauge={
+                            "axis": {"range": [0, 100], "tickcolor": "#94A3B8"},
+                            "bar": {"color": verdict_color},
+                            "bgcolor": "#111827",
+                            "borderwidth": 0,
+                            "steps": [
+                                {"range": [0, 45], "color": "rgba(251,113,133,.18)"},
+                                {"range": [45, 75], "color": "rgba(251,191,36,.17)"},
+                                {"range": [75, 100], "color": "rgba(16,185,129,.17)"},
+                            ],
+                        },
+                    )
+                )
+                gauge.update_layout(
+                    height=250,
+                    margin=dict(l=20, r=20, t=55, b=10),
+                    paper_bgcolor="rgba(17,24,39,.78)",
+                    font=dict(family="Plus Jakarta Sans", color="#F8FAFC"),
+                )
+                st.plotly_chart(gauge, use_container_width=True, config={"displayModeBar": False})
+            with value_col:
+                st.markdown(
+                    f'<div class="glass-card"><div class="eyebrow">EXECUTIVE VERDICT</div>'
+                    f'<h2 style="color:{verdict_color};margin:.35rem 0">{verdict}</h2>'
+                    f'<p>Safety score <span class="mono">{score}/100</span></p></div>',
+                    unsafe_allow_html=True,
+                )
+                st.metric("Recommended Target Rate", f"${fair_rate:,.2f}")
+                st.metric("Brand's Offered Fee", f"${deal.offered_fee:,.2f}")
+
+            if effective_cpm < metrics["cpm"]:
+                below_pct = (metrics["cpm"] - effective_cpm) / metrics["cpm"] * 100
+                st.error(
+                    f"⚠️ Lowball Alert: This equates to a ${effective_cpm:.2f} effective CPM—"
+                    f"{below_pct:.1f}% below your ${metrics['cpm']:.2f} baseline."
+                )
+            st.markdown("#### CPM Benchmarking")
+            benchmark = go.Figure(
+                go.Bar(
+                    x=["Your Baseline CPM", "Brand's Offered CPM", "Recommended Target CPM"],
+                    y=[metrics["cpm"], effective_cpm, target_cpm],
+                    marker_color=["#64748B", "#FB7185" if effective_cpm < metrics["cpm"] else "#FBBF24", "#10B981"],
+                    text=[f"${value:.2f}" for value in (metrics["cpm"], effective_cpm, target_cpm)],
+                    textposition="outside",
+                )
             )
-            st.markdown(
-                f'<div class="risk-card risk-{severity.lower()}"><span class="risk-badge">'
-                f"{severity}</span><span>{html.escape(message)}</span></div>",
-                unsafe_allow_html=True,
+            benchmark.update_layout(
+                height=300,
+                margin=dict(l=15, r=15, t=25, b=15),
+                paper_bgcolor="rgba(17,24,39,.78)",
+                plot_bgcolor="rgba(17,24,39,.78)",
+                font=dict(family="Plus Jakarta Sans", color="#F8FAFC"),
+                yaxis=dict(title="CPM (USD)", gridcolor="rgba(148,163,184,.16)", rangemode="tozero"),
+                xaxis=dict(color="#CBD5E1"),
+                showlegend=False,
             )
+            st.plotly_chart(benchmark, use_container_width=True, config={"displayModeBar": False})
+
+            st.markdown("#### What-If Negotiation Calculator")
+            uplift_pct = st.slider("Increase the offered fee by", 0, 100, 25, step=5, format="+%d%%")
+            extra_revenue = deal.offered_fee * uplift_pct / 100
+            st.success(
+                f"If you negotiate this up by +{uplift_pct}%, you earn an extra ${extra_revenue:,.2f}."
+            )
+            payout_cols = st.columns(4)
+            payout_cols[0].metric("50% upfront deposit", f"${fair_rate * .5:,.2f}")
+            payout_cols[1].metric("50% on delivery", f"${fair_rate * .5:,.2f}")
+            payout_cols[2].metric("2.9% processing estimate", f"${deal.offered_fee * .029:,.2f}")
+            payout_cols[3].metric("25% tax reserve", f"${fair_rate * .25:,.2f}")
+            st.caption("Milestones use the recommended target rate; processing and tax figures are estimates.")
+
+    with risk_tab:
+        if deal is None:
+            st.info("Contract clauses and creator-safe redlines will appear here after analysis.")
         else:
+            st.subheader("Perpetual Rights Scanner")
+            perpetual_clauses = extract_perpetual_clauses(analyzed_text)
+            if perpetual_clauses:
+                for clause in perpetual_clauses:
+                    st.markdown(
+                        '<div class="risk-card risk-critical"><span class="risk-badge">CLAUSE HIT</span>'
+                        f"<span>{html.escape(clause)}</span></div>",
+                        unsafe_allow_html=True,
+                    )
+            else:
+                st.markdown(
+                    '<div class="risk-card risk-compliant"><span class="risk-badge">CLEAR</span>'
+                    "<span>No perpetual, irrevocable, or unpaid paid-ad whitelisting language detected.</span></div>",
+                    unsafe_allow_html=True,
+                )
+
+            st.markdown("#### Risk & Brand-Safety Review")
             if deal.ftc_compliant:
                 st.markdown(
                     '<div class="risk-card risk-compliant"><span class="risk-badge">COMPLIANT</span>'
-                    "<span>FTC #ad disclosure is supported by the proposed terms.</span></div>",
+                    "<span>FTC #ad disclosure is supported by the deal terms.</span></div>",
                     unsafe_allow_html=True,
                 )
             for flag in flags:
-                severity = (
-                    "CRITICAL"
-                    if any(term in flag.lower() for term in ("perpetual", "hide #ad", "ftc", "disclosure"))
-                    else "WARNING"
-                )
+                lower_flag = flag.lower()
+                severity = "CRITICAL" if any(
+                    term in lower_flag
+                    for term in ("perpetual", "hide #ad", "ftc", "disclosure", "brand-safety", "morality")
+                ) else "WARNING"
                 st.markdown(
-                    f'<div class="risk-card risk-{severity.lower()}">'
-                    f'<span class="risk-badge">{severity}</span>'
+                    f'<div class="risk-card risk-{severity.lower()}"><span class="risk-badge">{severity}</span>'
                     f"<span>{html.escape(flag)}</span></div>",
                     unsafe_allow_html=True,
                 )
-        if flags and not deal.ftc_compliant and not any(
-            term in flag.lower() for flag in flags for term in ("ftc", "disclosure")
-        ):
-            st.markdown(
-                '<div class="risk-card risk-critical"><span class="risk-badge">CRITICAL</span>'
-                "<span>FTC sponsorship disclosure is missing or unclear.</span></div>",
-                unsafe_allow_html=True,
-            )
+            if not flags and not deal.ftc_compliant:
+                st.markdown(
+                    '<div class="risk-card risk-critical"><span class="risk-badge">CRITICAL</span>'
+                    "<span>FTC disclosure is missing or unclear.</span></div>",
+                    unsafe_allow_html=True,
+                )
 
-        st.markdown("#### Clause Redline Suggestions")
-        redlines = build_clause_redlines(deal, flags)
-        if redlines:
-            st.dataframe(
-                pd.DataFrame(redlines, columns=["Original Risky Term", "Recommended Creator Redline"]),
-                hide_index=True,
-                use_container_width=True,
-            )
-        else:
-            st.success("No high-priority clauses need a suggested redline.")
-
-    with pricing_tab:
-        st.subheader("Fair-market rate & payout")
-        price_cards = st.columns(2)
-        price_cards[0].metric("Suggested fair rate", f"${fair_rate:,.2f}")
-        price_cards[1].metric("Underpayment gap", f"${gap:,.2f}", delta="vs. offered fee", delta_color="inverse")
-        ratio = (deal.offered_fee / fair_rate * 100) if fair_rate else 0
-        offer_cards = st.columns(2)
-        offer_cards[0].metric("Offer vs. fair rate", f"{ratio:.1f}%")
-        offer_cards[1].metric("Offered fee", f"${deal.offered_fee:,.2f}")
-        st.caption(
-            "Fair-rate model: (views ÷ 1,000) × CPM × (1 + engagement ÷ 10) × deliverables, "
-            "then contract surcharges."
-        )
-        with st.expander("Rate calculation details"):
-            st.write(f"Base deliverable rate: **${rate_parts['Base deliverable rate']:,.2f}**")
-            st.write(f"Usage-rights uplift: **+{rate_parts['Usage uplift'] * 100:.1f}%**")
-            st.write(f"Exclusivity uplift: **+{rate_parts['Exclusivity uplift'] * 100:.1f}%**")
-            st.write(f"Rush uplift: **+{rate_parts['Rush uplift'] * 100:.1f}%**")
-
-        st.markdown("#### Fee vs. Fair Value Breakdown")
-        chart_data = pd.DataFrame(
-            {
-                "Amount ($)": [
-                    deal.offered_fee,
-                    rate_parts["Base deliverable rate"],
-                    rate_parts["Usage rights surcharge"],
-                    rate_parts["Exclusivity surcharge"],
-                    rate_parts["Rush fee"],
-                ]
-            },
-            index=[
-                "Brand's Offered Fee",
-                "Base Deliverable Value",
-                "Usage Rights Surcharge",
-                "Exclusivity Surcharge",
-                "Rush Fee",
-            ],
-        )
-        st.bar_chart(chart_data, height=300, use_container_width=True)
-        st.caption(f"Fair value total: ${fair_rate:,.2f}")
-
-        st.markdown("#### 50/50 milestone invoice schedule")
-        milestone_one, milestone_two = st.columns(2)
-        milestone_one.metric("On signing · 50% deposit", f"${fair_rate * 0.5:,.2f}")
-        milestone_two.metric("On delivery · 50%", f"${fair_rate * 0.5:,.2f}")
-        processing_fee = deal.offered_fee * 0.029
-        tax_reserve = deal.offered_fee * 0.25
-        payout_cols = st.columns(2)
-        payout_cols[0].metric("Est. processing fee · 2.9%", f"-${processing_fee:,.2f}")
-        payout_cols[1].metric("Tax set-aside · 25%", f"-${tax_reserve:,.2f}")
-        st.metric(
-            "Est. net from offered fee", f"${deal.offered_fee - processing_fee - tax_reserve:,.2f}"
-        )
-        st.caption("Processing and tax figures are estimates based on the offered gross fee.")
+            st.markdown("#### Creator-Safe Clause Redlines")
+            redlines = build_clause_redlines(deal, flags)
+            if morality_clause:
+                redlines.append(
+                    {
+                        "Original Risky Term": "Broad morality, conduct, or reputation clause",
+                        "Recommended Creator Redline": (
+                            "Limit termination to material, objectively verifiable misconduct directly "
+                            "related to the campaign, with notice and a reasonable cure period."
+                        ),
+                    }
+                )
+            if brand_safety_mismatch:
+                redlines.append(
+                    {
+                        "Original Risky Term": f"{brand_category} campaign pitched to an under-21 audience",
+                        "Recommended Creator Redline": (
+                            "Exclude age-restricted products from this audience campaign or require "
+                            "verified 21+ audience targeting and written brand-safety approval."
+                        ),
+                    }
+                )
+            if redlines:
+                redline_frame = pd.DataFrame(redlines).rename(
+                    columns={
+                        "Original Risky Term": "Original Risky Clause",
+                        "Recommended Creator Redline": "Recommended Creator-Safe Redline",
+                    }
+                )
+                st.dataframe(redline_frame, hide_index=True, use_container_width=True)
+            else:
+                st.success("No high-priority clauses need a suggested redline.")
 
     with counter_tab:
-        st.subheader("Ready-to-send counter-offer")
-        summary_items = [
-            ("Brand offer", f"${deal.offered_fee:,.2f}"),
-            ("Fair-market rate", f"${fair_rate:,.2f}"),
-            ("Rate gap", f"${gap:,.2f}"),
-            ("Est. net after fee & reserve", f"${deal.offered_fee * (1 - 0.029 - 0.25):,.2f}"),
-        ]
-        summary_html = "".join(
-            '<div><span class="financial-summary-label">'
-            f"{html.escape(label)}</span><strong class=\"financial-summary-value\">"
-            f"{html.escape(value)}</strong></div>"
-            for label, value in summary_items
-        )
-        st.markdown(
-            '<div class="financial-summary">'
-            f'<div class="financial-summary-title">{html.escape(deal.brand_name)} · FINANCIAL SUMMARY</div>'
-            f'<div class="financial-summary-grid">{summary_html}</div></div>',
-            unsafe_allow_html=True,
-        )
-        email = counter_email(deal, fair_rate, flags)
-        editable_email = st.text_area("Edit before sending", value=email, height=300, key="counter_email")
-        st.download_button(
-            "Download Deal Brief (.md)",
-            data=build_markdown(deal, fair_rate, score, flags),
-            file_name=f"{re.sub(r'[^A-Za-z0-9_-]+', '-', deal.brand_name).strip('-').lower() or 'deal'}-brief.md",
-            mime="text/markdown",
-            use_container_width=True,
-        )
-        st.download_button(
-            "Download Financial Ledger (.csv)",
-            data=build_ledger_csv(deal, fair_rate),
-            file_name="creatorledger-financial-ledger.csv",
-            mime="text/csv",
-            use_container_width=True,
-        )
-        with st.expander("Counter-offer text preview"):
-            st.code(editable_email, language=None)
+        if deal is None:
+            st.info("Your counter-offer and downloadable intelligence report will appear here after analysis.")
+        else:
+            st.subheader("Creator Counter-Offer")
+            summary_cols = st.columns(2)
+            summary_cols[0].metric("Brand Offer", f"${deal.offered_fee:,.2f}")
+            summary_cols[1].metric("Fair-Market Target", f"${fair_rate:,.2f}")
+            summary_cols = st.columns(2)
+            summary_cols[0].metric("Estimated Gap", f"${gap:,.2f}")
+            summary_cols[1].metric(
+                "Est. Net from Brand Offer",
+                f"${deal.offered_fee * (1 - 0.029 - 0.25):,.2f}",
+                help="After estimated 2.9% processing fee and 25% tax reserve.",
+            )
+            email = counter_email(deal, fair_rate, flags, metrics)
+            editable_email = st.text_area("Edit before sending", value=email, height=280, key="counter_email")
+            pdf_bytes = build_pdf_report(deal, fair_rate, score, flags, editable_email, metrics)
+            safe_brand = re.sub(r"[^A-Za-z0-9_-]+", "-", deal.brand_name).strip("-").lower() or "deal"
+            download_cols = st.columns(3)
+            download_cols[0].download_button(
+                "📄 Download Intelligence Report (.pdf)",
+                data=pdf_bytes,
+                file_name=f"{safe_brand}-intelligence-report.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+            )
+            download_cols[1].download_button(
+                "Download Brief (.md)",
+                data=build_markdown(deal, fair_rate, score, flags),
+                file_name=f"{safe_brand}-deal-brief.md",
+                mime="text/markdown",
+                use_container_width=True,
+            )
+            download_cols[2].download_button(
+                "Download Ledger (.csv)",
+                data=build_ledger_csv(deal, fair_rate),
+                file_name="creatorledger-financial-ledger.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
