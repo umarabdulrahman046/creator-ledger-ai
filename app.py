@@ -680,7 +680,7 @@ st.set_page_config(
     page_title="CreatorLedger AI",
     page_icon="📊",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 
@@ -712,7 +712,7 @@ def show_clause_negotiation(
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap');
     :root { color-scheme: dark; }
     .stApp { background: #0A0F1C; color: #F8FAFC; font-family: 'Inter', sans-serif; }
     [data-testid="stSidebar"] { background: #020617; border-right: 1px solid #1E293B; }
@@ -950,9 +950,183 @@ st.markdown(
 )
 
 st.markdown(
+    """
+    <style>
+    :root { color-scheme:light; }
+    .stApp, [data-testid="stAppViewContainer"] { background:#F8F9FA !important; color:#202124 !important; }
+    [data-testid="stHeader"] { background:rgba(248,249,250,.92) !important; }
+    .block-container { max-width:1680px !important; padding-top:2.25rem !important; padding-bottom:4rem !important; }
+    h1,h2,h3,h4,p,span,div,label,.stMarkdown { color:#202124; }
+    .stApp, .stApp button, .stApp input, .stApp textarea, .stApp [data-baseweb="select"] {
+        font-family:'Plus Jakarta Sans',sans-serif; }
+    .mono,.kpi-value,.financial-amount,.financial-subtitle,.gap-amount,.radial-score,
+    .dossier-meta-value,.valuation-table td:last-child,.stNumberInput input {
+        font-family:'Roboto Mono',monospace !important; font-variant-numeric:tabular-nums; }
+
+    .top-nav { position:sticky; top:2rem; z-index:100; display:grid;
+        grid-template-columns:1fr auto 1fr; align-items:center; gap:1rem;
+        width:100%; margin-bottom:1.1rem; padding:.85rem 1.1rem;
+        background:#FFFFFF; border:0; border-bottom:1px solid #DADCE0;
+        box-shadow:0 2px 6px rgba(60,64,67,.08); }
+    .top-nav::before { content:""; position:absolute; top:0; left:0; right:0; height:3px;
+        background:linear-gradient(90deg,#4285F4 0%,#EA4335 33%,#FBBC04 66%,#34A853 100%); }
+    .brand-mark { color:#202124 !important; }
+    .brand-mark span { color:#202124 !important; }
+    .brand-icon { background:#E8F0FE !important; color:#1A73E8 !important; }
+    .brand-mark .brand-icon { color:#1A73E8 !important; }
+    .workspace-badge { background:#F8F9FA !important; border:1px solid #DADCE0 !important;
+        color:#5F6368 !important; }
+    .user-pill { background:#FFFFFF; border-color:#DADCE0 !important; color:#5F6368 !important; }
+    .user-initials { background:#E8F0FE !important; color:#1A73E8 !important; }
+    .workspace-title { color:#202124 !important; }
+
+    .eyebrow,.dossier-kicker,.dossier-meta-label,.kpi-label,.financial-label,.redline-label,
+    .valuation-table th,.fee-label {
+        color:#5F6368 !important; font-family:'Plus Jakarta Sans',sans-serif !important;
+        font-size:.72rem !important; font-weight:700 !important; letter-spacing:.08em !important;
+        text-transform:uppercase; }
+    [data-testid="stSidebar"] { background:#FFFFFF !important; border-right:1px solid #DADCE0 !important; }
+    [data-testid="stSidebar"] [data-testid="stSidebarContent"] { background:#FFFFFF !important; }
+    [data-testid="stSidebar"] hr { border-color:#DADCE0 !important; margin:.9rem 0 !important; }
+    [data-testid="stSidebar"] label,[data-testid="stWidgetLabel"] * { color:#5F6368 !important; }
+    [data-testid="stSidebar"] [data-testid="stExpander"] {
+        background:#FFFFFF !important; border:1px solid #DADCE0 !important; border-radius:9px !important; }
+    [data-testid="stSidebar"] [data-testid="stNumberInput"] {
+        background:#FFFFFF !important; border:1px solid #DADCE0 !important;
+        border-radius:8px !important; padding:.35rem .5rem !important; }
+    [data-testid="stSidebar"] [data-testid="stNumberInput"] input {
+        background:#FFFFFF !important; color:#202124 !important; font-family:'Roboto Mono',monospace !important; }
+    [data-testid="stSidebar"] [data-testid="stNumberInput"] button {
+        background:transparent !important; border:0 !important; color:#5F6368 !important; }
+    [data-testid="stSidebar"] input,[data-testid="stSidebar"] textarea,
+    [data-testid="stSidebar"] [data-baseweb="select"] > div {
+        background:#FFFFFF !important; color:#202124 !important; border-color:#DADCE0 !important; }
+    [data-testid="stSidebar"] .stButton > button {
+        background:transparent !important; border:1px solid #DADCE0 !important;
+        color:#5F6368 !important; box-shadow:none !important; text-align:left !important; }
+    [data-testid="stSidebar"] .stButton > button:hover {
+        background:#F8F9FA !important; border-color:#AECBFA !important; color:#202124 !important; }
+    [data-testid="collapsedControl"],[data-testid="stSidebarCollapseButton"] {
+        background:#1A73E8 !important; color:#FFFFFF !important; border-radius:8px !important;
+        box-shadow:0 2px 5px rgba(26,115,232,.28) !important; }
+    [data-testid="collapsedControl"] svg,[data-testid="stSidebarCollapseButton"] svg {
+        color:#FFFFFF !important; fill:#FFFFFF !important; stroke:#FFFFFF !important; }
+
+    input,textarea,[data-baseweb="input"] input,[data-baseweb="select"] > div {
+        background:#FFFFFF !important; color:#202124 !important; border-color:#DADCE0 !important; }
+    [data-testid="stTextArea"] textarea {
+        background:#FFFFFF !important; color:#202124 !important; border:1px solid #DADCE0 !important;
+        font-family:'Roboto Mono',monospace !important; border-radius:8px !important; }
+    [data-testid="stTextArea"] textarea::placeholder { color:#80868B !important; opacity:1; }
+    [data-testid="stFileUploader"] section {
+        background:#E8F0FE !important; border:1px solid #AECBFA !important;
+        border-radius:8px !important; padding:.35rem !important; }
+    [data-testid="stFileUploader"] small,[data-testid="stFileUploader"] span { color:#1A73E8 !important; }
+    .character-count { color:#5F6368 !important; font-family:'Roboto Mono',monospace !important; }
+    .stButton > button[kind="primary"] {
+        background:#1A73E8 !important; border:1px solid #1A73E8 !important;
+        color:#FFFFFF !important; font-weight:700 !important; box-shadow:none !important;
+        animation:none !important; }
+    .stButton > button[kind="primary"]:hover {
+        background:#1557B0 !important; border-color:#1557B0 !important; color:#FFFFFF !important; }
+    button { border-radius:8px !important; }
+    [data-testid="stCaptionContainer"] p { color:#5F6368 !important; }
+    [data-testid="stTabs"] [role="tab"] { color:#5F6368 !important; }
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] { color:#1A73E8 !important; }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background:#1A73E8 !important; }
+
+    .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:first-child {
+        border-right:2px solid #DADCE0 !important; padding-right:24px !important; }
+    .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
+        background:transparent !important; border:0 !important; padding-left:8px !important; }
+    .st-key-workspace_grid .redline-grid { grid-template-columns:minmax(0,1fr) !important; }
+    .dossier-card,.glass-card,.fee-card,.kpi-card,.financial-card,.redline-card {
+        background:#FFFFFF !important; border:1px solid #DADCE0 !important;
+        border-radius:12px !important; color:#202124 !important; box-shadow:0 1px 2px rgba(60,64,67,.06); }
+    .dossier-card { padding:20px !important; }
+    .dossier-title { color:#202124 !important; }
+    .dossier-meta { gap:16px !important; overflow:visible !important; }
+    .dossier-meta-item { min-width:0; }
+    .dossier-meta-label { white-space:normal !important; color:#5F6368 !important; }
+    .dossier-meta-value { color:#202124 !important; white-space:normal !important; overflow-wrap:anywhere; }
+    .status-reject { color:#D93025 !important; background:#FCE8E6 !important;
+        border-color:#F4C7C3 !important; box-shadow:none !important; }
+    .status-redline { color:#B06000 !important; background:#FEF7E0 !important; border-color:#FDE293 !important; }
+    .status-cleared { color:#1E8E3E !important; background:#E6F4EA !important; border-color:#CEEAD6 !important; }
+    .status-pending { color:#5F6368 !important; background:#F1F3F4 !important; border-color:#DADCE0 !important; }
+
+    .radial-track { stroke:#E8EAED !important; }
+    .radial-score { fill:#202124 !important; }
+    .radial-caption,.safety-caption { fill:#5F6368 !important; color:#5F6368 !important; }
+    .financial-widget { gap:12px !important; }
+    .financial-card { background:#FFFFFF !important; }
+    .financial-card.offer { background:#FCE8E6 !important; border:1px solid #F4C7C3 !important; }
+    .financial-card.target { background:#E6F4EA !important; border:1px solid #CEEAD6 !important; }
+    .financial-card.offer .financial-amount,.gap-amount { color:#D93025 !important; }
+    .financial-card.target .financial-amount { color:#1E8E3E !important; }
+    .financial-subtitle,.fee-subtitle { color:#5F6368 !important; }
+    .gap-card { background:#F8F9FA !important; border:1px solid #DADCE0 !important; }
+    .gap-arrow { background:#E8F0FE !important; color:#1A73E8 !important; }
+    .gap-label { color:#5F6368 !important; }
+    .kpi-value,.financial-amount,.financial-subtitle,.gap-amount { color:#202124; }
+    .valuation-table tbody tr:nth-child(odd) { background:#F8F9FA !important; }
+    .valuation-table tbody tr:nth-child(even) { background:#FFFFFF !important; }
+    .valuation-table td,.valuation-table th { color:#202124; }
+    .valuation-table td:last-child,.valuation-table th:last-child { color:#202124 !important; }
+    .valuation-total td { color:#1E8E3E !important; border-top:1px solid #DADCE0 !important; }
+    .valuation-offer td { color:#D93025 !important; }
+    .valuation-gap td { color:#D93025 !important; border-top:2px solid #DADCE0 !important; }
+    .valuation-rate { color:#5F6368 !important; }
+
+    .risk-card { background:#FFFFFF !important; border:1px solid #DADCE0 !important;
+        border-left:4px solid !important; color:#202124 !important; box-shadow:0 1px 2px rgba(60,64,67,.05); }
+    .risk-critical { border-left-color:#D93025 !important; }
+    .risk-critical .risk-badge { color:#D93025 !important; }
+    .risk-warning { border-left-color:#F9AB00 !important; }
+    .risk-warning .risk-badge { color:#B06000 !important; }
+    .risk-compliant { border-left-color:#1E8E3E !important; }
+    .risk-compliant .risk-badge { color:#1E8E3E !important; }
+    .risk-card span:last-child,.redline-text { color:#3C4043 !important; }
+    .redline-original { background:#FCE8E6 !important; border-color:#F4C7C3 !important; }
+    .redline-replacement { background:#E6F4EA !important; border-color:#CEEAD6 !important; }
+    .redline-label { color:#5F6368 !important; }
+
+    .cpm-heading,.section-heading { color:#202124 !important; }
+    .cpm-heading .tooltip,.section-heading .tooltip {
+        color:#1A73E8 !important; border-color:#AECBFA !important; }
+    .tooltip::after { background:#202124 !important; color:#FFFFFF !important; border-color:#5F6368 !important; }
+    .st-key-workspace_grid [data-testid="stPlotlyChart"] { background:#FFFFFF; border-radius:8px; }
+    .lowball-banner { background:#FCE8E6 !important; border-color:#F4C7C3 !important; color:#D93025 !important; }
+    .whatif-alert { background:#E6F4EA !important; border-color:#CEEAD6 !important; color:#1E8E3E !important; }
+    .stAlert { background:#FFFFFF; }
+    [data-testid="stExpander"] { background:#FFFFFF !important; border:1px solid #DADCE0 !important; border-radius:10px !important; }
+    .st-key-sticky_action_footer {
+        background:rgba(255,255,255,.95) !important; border-top:1px solid #DADCE0 !important;
+        backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+    .st-key-sticky_action_footer [data-testid="stDownloadButton"] button {
+        background:#FFFFFF !important; border:1px solid #1A73E8 !important;
+        color:#1A73E8 !important; box-shadow:none !important; }
+    .skeleton-bar { border-color:#DADCE0 !important;
+        background:linear-gradient(90deg,#F1F3F4 25%,#E8EAED 45%,#F1F3F4 65%) !important;
+        background-size:220% 100% !important; }
+    .scan-banner { background:#E8F0FE !important; border-color:#AECBFA !important; color:#1A73E8 !important; }
+    @media (max-width:760px) {
+        .top-nav { grid-template-columns:1fr auto; }
+        .workspace-badge { grid-column:1 / -1; grid-row:2; justify-self:start; }
+        .user-pill { grid-column:2; grid-row:1; }
+        .dossier-meta { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+        .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:first-child {
+            padding-right:12px !important; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
     '<div class="top-nav">'
-    '<div class="brand-mark"><span class="brand-icon">CL</span><span>CreatorLedger <span style="color:#FFFFFF">AI</span></span></div>'
-    '<div class="workspace-badge">Creator Workspace</div>'
+    '<div class="brand-mark"><span class="brand-icon">CL</span><span>CreatorLedger <span style="color:#1A73E8">AI</span></span></div>'
+    '<div class="workspace-badge">Creator Deal Workspace</div>'
     '<div class="user-pill"><span class="user-initials">AU</span><span>Abdulrahman Umar</span></div>'
     '</div>',
     unsafe_allow_html=True,
@@ -970,7 +1144,7 @@ if "uploaded_contract_fingerprint" not in st.session_state:
 
 with st.sidebar:
     st.markdown(
-        '<div style="font-size:1.04rem;font-weight:750;margin:0 0 .85rem">THE CONTROL CENTER</div>',
+        '<div style="font-size:1.04rem;font-weight:750;margin:0 0 .85rem;color:#202124">CONTROL CENTER</div>',
         unsafe_allow_html=True,
     )
     st.markdown('<div class="eyebrow">01 / CREATOR PERSONA</div>', unsafe_allow_html=True)
@@ -1041,11 +1215,11 @@ with st.sidebar:
     )
 
 workspace_columns = st.container(key="workspace_grid")
-col_ingest, col_report = workspace_columns.columns([0.85, 1.65], gap="large")
+col_ingest, col_report = workspace_columns.columns([0.95, 1.55], gap="large")
 report_skeleton = col_report.empty()
 
 with col_ingest:
-    st.markdown('<div class="eyebrow">03 / DEAL INGEST TERMINAL</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">03 / CONTRACT &amp; SCRIPT WORKSPACE</div>', unsafe_allow_html=True)
     uploaded_contract = st.file_uploader(
         "📎 Upload Contract (PDF, DOCX, TXT)",
         type=["pdf", "docx", "txt"],
@@ -1193,9 +1367,9 @@ if "analysis" in st.session_state:
         f"{deal.brand_name}_{deal.offered_fee}_{fair_rate}_{deal.deliverables_count}".encode()
     ).hexdigest()[:8]
     verdict, verdict_color = (
-        ("PREDATORY", "#EF4444") if score <= 44
-        else ("FAIR / REDLINES", "#F59E0B") if score <= 74
-        else ("LUCRATIVE", "#10B981")
+        ("PREDATORY", "#D93025") if score <= 44
+        else ("FAIR / REDLINES", "#B06000") if score <= 74
+        else ("LUCRATIVE", "#1E8E3E")
     )
 else:
     deal = None
@@ -1206,7 +1380,7 @@ else:
     deal_signature = None
 
 with col_report:
-    st.markdown('<div class="eyebrow">04 / WALL STREET UNDERWRITING REPORT</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">04 / UNDERWRITING REPORT</div>', unsafe_allow_html=True)
     render_underwriting_dossier(deal, score if deal is not None else None)
     if deal is None:
         st.markdown(
@@ -1300,7 +1474,7 @@ with col_report:
                     x=[effective_cpm, target_cpm],
                     y=["Brand's Offer CPM", "Recommended Target CPM"],
                     orientation="h",
-                    marker_color=["#EF4444", "#10B981"],
+                    marker_color=["#EA4335", "#34A853"],
                     texttemplate="$%{x:.2f}",
                     textposition="outside",
                     cliponaxis=False,
@@ -1308,7 +1482,7 @@ with col_report:
                 )
             )
             max_cpm = max(metrics["cpm"], effective_cpm, target_cpm, 1.0)
-            benchmark.add_vline(x=metrics["cpm"], line_color="#3B82F6", line_width=2)
+            benchmark.add_vline(x=metrics["cpm"], line_color="#1A73E8", line_width=2)
             benchmark.add_annotation(
                 x=metrics["cpm"],
                 y=1.0,
@@ -1316,18 +1490,18 @@ with col_report:
                 yshift=8,
                 text=f"BASELINE ${metrics['cpm']:.2f}",
                 showarrow=False,
-                font=dict(family="JetBrains Mono", color="#3B82F6", size=10),
+                font=dict(family="Roboto Mono", color="#1A73E8", size=10),
                 xanchor="center",
             )
             benchmark.update_layout(
-                height=150,
+                height=190,
                 margin=dict(l=10, r=58, t=22, b=18),
-                paper_bgcolor="#111827",
-                plot_bgcolor="#111827",
-                font=dict(family="JetBrains Mono", color="#F8FAFC", size=10),
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF",
+                font=dict(family="Roboto Mono", color="#202124", size=10),
                 xaxis=dict(
                     range=[0, max_cpm * 1.28],
-                    gridcolor="rgba(148,163,184,.16)",
+                    gridcolor="#E8EAED",
                     zeroline=False,
                 ),
                 yaxis=dict(autorange="reversed", automargin=True),
@@ -1525,13 +1699,12 @@ with col_report:
     copy_button_html = f"""
         <!doctype html><html><body style="margin:0;background:transparent;font-family:Arial,sans-serif">
         <button id="copy-email" {'disabled' if not counter_email_text else ''} style="
-            width:100%;height:44px;border:1px solid #10B981;border-radius:10px;
-            background:#10B981;color:#06281E;font-size:13px;font-weight:800;cursor:pointer;
-            box-shadow:0 0 16px rgba(16,185,129,.24);
+            width:100%;height:44px;border:1px solid #1A73E8;border-radius:8px;
+            background:#1A73E8;color:#FFFFFF;font-size:13px;font-weight:800;cursor:pointer;
             white-space:nowrap">
             📋 Copy Email
         </button>
-        <div id="copy-status" role="status" style="text-align:center;color:#34D399;font-size:12px;padding-top:3px"></div>
+        <div id="copy-status" role="status" style="text-align:center;color:#1E8E3E;font-size:12px;padding-top:3px"></div>
         <script>
         const emailText = {clipboard_payload};
         const copyButton = document.getElementById("copy-email");

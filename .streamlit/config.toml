@@ -1,12 +1,12 @@
 [theme]
-base = "dark"
-primaryColor = "#10B981"
-backgroundColor = "#0B1120"
-secondaryBackgroundColor = "#0F172A"
-textColor = "#F8FAFC"
+base = "light"
+primaryColor = "#1A73E8"
+backgroundColor = "#F8F9FA"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#202124"
 font = "sans serif"
 
 [theme.sidebar]
-backgroundColor = "#020617"
-secondaryBackgroundColor = "#0F172A"
-textColor = "#F8FAFC"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F8F9FA"
+textColor = "#202124"
