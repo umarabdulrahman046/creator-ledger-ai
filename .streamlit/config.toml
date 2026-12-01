@@ -2,6 +2,11 @@
 base = "dark"
 primaryColor = "#10B981"
 backgroundColor = "#0B1120"
-secondaryBackgroundColor = "#111827"
+secondaryBackgroundColor = "#0F172A"
 textColor = "#F8FAFC"
 font = "sans serif"
+
+[theme.sidebar]
+backgroundColor = "#020617"
+secondaryBackgroundColor = "#0F172A"
+textColor = "#F8FAFC"

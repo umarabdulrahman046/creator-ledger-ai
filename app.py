@@ -6,16 +6,16 @@ import csv
 import hashlib
 import html
 import io
+import json
 import math
 import random
 import re
 from dataclasses import dataclass
 from typing import Any
 
-import pandas as pd
-import plotly.graph_objects as go
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 from docx import Document
 from fpdf import FPDF
 from pydantic import BaseModel, Field
@@ -574,65 +574,144 @@ def build_pdf_report(
     return bytes(pdf.output())
 
 
-st.set_page_config(page_title="CreatorLedger AI", page_icon="📊", layout="wide")
+st.set_page_config(
+    page_title="CreatorLedger AI",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+
+@st.dialog("Clause Negotiation Counter-Offer")
+def show_clause_negotiation(
+    brand_name: str,
+    original_clause: str,
+    recommended_clause: str,
+    fair_rate: float,
+) -> None:
+    """Create a copy-ready negotiation email for one selected contract clause."""
+    email_text = (
+        f"Hi {brand_name} team,\n\n"
+        "Thanks for sharing the agreement. I would like to clarify one term before moving forward:\n\n"
+        f"Current wording: {original_clause}\n\n"
+        f"Requested revision: {recommended_clause}\n\n"
+        f"My proposed total fee for the campaign is ${fair_rate:,.2f}. "
+        "Please let me know if you can update the agreement accordingly.\n\n"
+        "Thanks,\n[Your name]"
+    )
+    email_key = hashlib.sha256(original_clause.encode("utf-8")).hexdigest()[:12]
+    st.text_area(
+        "Copy-ready negotiation email",
+        value=email_text,
+        height=250,
+        key=f"clause_negotiation_email_{email_key}",
+    )
 
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap');
     :root { color-scheme: dark; }
     .stApp { background: #0B1120; color: #F8FAFC; font-family: 'Plus Jakarta Sans', sans-serif; }
-    [data-testid="stSidebar"] { background: #0D1524; border-right: 1px solid rgba(51, 65, 85, .65); }
-    .block-container { max-width: 1680px; padding-top: 1.2rem; }
+    [data-testid="stSidebar"] { background: #020617; border-right: 1px solid #1E293B; }
+    .block-container { max-width: 1800px; padding-top: 1rem; }
     h1, h2, h3, h4, p, label, .stMarkdown { color: #F8FAFC; }
-    [data-testid="stMetric"] { background: rgba(17, 24, 39, .78); border: 1px solid rgba(51, 65, 85, .8);
-        border-radius: 14px; padding: 14px 16px; }
-    [data-testid="stMetricLabel"] { color: #9FB0C6 !important; }
-    [data-testid="stMetricValue"] { color: #F8FAFC !important; font-family: 'JetBrains Mono', monospace; }
+    [data-testid="stMetric"] { background: #0F172A; border: 1px solid #1E293B;
+        border-radius: 12px; padding: 14px 16px; min-width: 0; }
+    [data-testid="stMetricLabel"] { color: #94A3B8 !important; }
+    [data-testid="stMetricValue"] { color: #F8FAFC !important; font-family: 'Roboto Mono', monospace; }
     input, textarea, [data-baseweb="input"] input, [data-baseweb="select"] > div {
-        background: #1E293B !important; color: #F8FAFC !important; border-color: #334155 !important;
+        background: #0F172A !important; color: #F8FAFC !important; border-color: #1E293B !important;
     }
-    [data-testid="stFileUploader"] section { background: rgba(17, 24, 39, .78);
-        border: 1px dashed #10B981; border-radius: 14px; }
-    .glass-card { background: rgba(17, 24, 39, .78); border: 1px solid rgba(51, 65, 85, .8);
-        border-radius: 16px; padding: 1.2rem 1.35rem; margin: .3rem 0 1rem; }
-    .hero { display:flex; align-items:center; justify-content:space-between; gap:1rem;
-        background:linear-gradient(110deg, rgba(17,24,39,.94), rgba(16,54,49,.78));
-        border:1px solid rgba(51,65,85,.8); border-radius:18px; padding:1.15rem 1.5rem; margin-bottom:1.2rem; }
-    .hero h1 { margin:0; font-size:1.65rem; }
-    .hero p { margin:.25rem 0 0; color:#A6B4C7; }
-    .eyebrow { color:#6EE7B7; font:600 .72rem 'JetBrains Mono',monospace; letter-spacing:.12em; }
-    .mono { font-family:'JetBrains Mono',monospace; }
+    [data-testid="stNumberInput"] { background:#0F172A; border:1px solid #1E293B;
+        border-radius:12px; padding:12px 14px; margin:.45rem 0 .75rem; }
+    [data-testid="stFileUploader"] section { background:#0F172A;
+        border:2px dashed #475569; border-radius:12px; }
+    [data-testid="stFileUploader"] small, [data-testid="stFileUploader"] span { color:#CBD5E1 !important; }
+    .top-nav { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:1rem;
+        width:100%; background:#0F172A; border:1px solid #1E293B; border-radius:14px;
+        padding:.8rem 1.1rem; margin-bottom:1.1rem; }
+    .brand-mark { display:flex; align-items:center; gap:.7rem; font-size:1.05rem; font-weight:800; }
+    .brand-icon { display:grid; place-items:center; width:34px; height:34px; border-radius:10px;
+        background:rgba(16,185,129,.15); color:#10B981; font:700 .78rem 'Roboto Mono',monospace; }
+    .workspace-badge { justify-self:center; padding:.45rem .8rem; border:1px solid #334155;
+        border-radius:999px; background:#020617; color:#CBD5E1; font-size:.78rem; white-space:nowrap; }
+    .user-pill { justify-self:end; display:flex; align-items:center; gap:.5rem;
+        padding:.35rem .65rem; border:1px solid #334155; border-radius:999px;
+        color:#CBD5E1; font-size:.75rem; white-space:nowrap; }
+    .user-initials { display:grid; place-items:center; width:25px; height:25px; border-radius:50%;
+        background:#10B981; color:#06281E; font:700 .7rem 'Roboto Mono',monospace; }
+    .eyebrow { color:#94A3B8; font:700 .72rem 'Roboto Mono',monospace; letter-spacing:.12em; text-transform:uppercase; }
+    .mono { font-family:'Roboto Mono',monospace; }
+    .workspace-title { margin:.15rem 0 1rem; font-size:1.25rem; font-weight:700; }
+    .character-count { text-align:right; color:#94A3B8; font:500 .75rem 'Roboto Mono',monospace;
+        margin-top:-.55rem; margin-bottom:.8rem; }
+    .glass-card, .fee-card { background:#0F172A; border:1px solid #1E293B;
+        border-radius:12px; padding:1rem 1.1rem; min-width:0; }
+    .fee-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .fee-label { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace; letter-spacing:.1em; }
+    .fee-amount { margin:.5rem 0; color:#F8FAFC; font:700 clamp(1rem, 2.4vw, 1.55rem) 'Roboto Mono',monospace;
+        white-space:nowrap; }
+    .fee-subtitle { color:#CBD5E1; font-size:.78rem; }
+    .lowball-banner { width:100%; box-sizing:border-box; margin:.35rem 0 .9rem; padding:12px 16px;
+        background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.35);
+        color:#F87171; border-radius:10px; font-weight:700; }
+    .verdict-badge { margin:.15rem 0 .8rem; text-align:center; font-weight:800;
+        font-size:.95rem; white-space:nowrap; letter-spacing:.035em; }
+    .risk-card { display:flex; gap:.7rem; align-items:flex-start; margin:.55rem 0; padding:.8rem 1rem;
+        background:#0F172A; border:1px solid #1E293B; border-left:4px solid;
+        border-radius:10px; color:#F8FAFC; overflow-wrap:anywhere; }
+    .risk-icon { flex:0 0 1.4rem; font-size:1.1rem; }
+    .risk-badge { min-width:6.2rem; font:700 .72rem 'Roboto Mono',monospace; letter-spacing:.06em; }
+    .risk-critical { border-left-color:#EF4444; } .risk-critical .risk-badge { color:#F87171; }
+    .risk-warning { border-left-color:#F59E0B; } .risk-warning .risk-badge { color:#FBBF24; }
+    .risk-compliant { border-left-color:#10B981; } .risk-compliant .risk-badge { color:#34D399; }
+    .redline-card { margin:.75rem 0; padding:1rem; background:#0F172A; border:1px solid #1E293B;
+        border-radius:12px; }
+    .redline-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .redline-label { color:#94A3B8; font:700 .68rem 'Roboto Mono',monospace;
+        letter-spacing:.08em; margin-bottom:.4rem; }
+    .redline-text { color:#E2E8F0; font-size:.86rem; line-height:1.5; overflow-wrap:anywhere; }
+    .st-key-sticky_action_footer { position:sticky; bottom:0; z-index:50; background:#0B1120;
+        border-top:1px solid #1E293B; padding:12px 0; margin-top:.8rem; }
+    .stButton > button { border-radius:10px; font-weight:650; }
+    .stButton > button[kind="primary"] { background:#10B981; border-color:#10B981;
+        color:#06281E !important; font-weight:800;
+        box-shadow:0 0 18px rgba(16,185,129,.35); }
+    .stButton > button[kind="primary"]:hover { background:#34D399; border-color:#34D399; color:#06281E !important; }
+    [data-testid="stSidebar"] .eyebrow { margin:.4rem 0 .75rem; }
+    [data-testid="stSidebar"] [data-testid="stNumberInput"] label { color:#E2E8F0 !important; }
     .scan-banner { overflow:hidden; position:relative; border:1px solid rgba(16,185,129,.55);
         background:rgba(16,185,129,.08); color:#A7F3D0; padding:.75rem 1rem; border-radius:10px;
-        font:600 .82rem 'JetBrains Mono',monospace; }
+        font:600 .82rem 'Roboto Mono',monospace; }
     .scan-banner:after { content:''; position:absolute; inset:0 auto 0 -45%; width:35%;
         background:linear-gradient(90deg,transparent,rgba(16,185,129,.35),transparent);
         animation:scan 1.8s ease-in-out infinite; }
     @keyframes scan { to { left:120%; } }
-    .verdict { color:#6EE7B7; font-weight:800; letter-spacing:.08em; }
-    .risk-card { display:flex; gap:.7rem; align-items:flex-start; margin:.55rem 0; padding:.8rem 1rem;
-        background:rgba(17,24,39,.78); border:1px solid rgba(51,65,85,.8); border-left:5px solid;
-        border-radius:11px; color:#F8FAFC; }
-    .risk-badge { min-width:6.5rem; font:700 .72rem 'JetBrains Mono',monospace; letter-spacing:.06em; }
-    .risk-critical { border-left-color:#FB7185; } .risk-critical .risk-badge { color:#FDA4AF; }
-    .risk-warning { border-left-color:#FBBF24; } .risk-warning .risk-badge { color:#FCD34D; }
-    .risk-compliant { border-left-color:#10B981; } .risk-compliant .risk-badge { color:#6EE7B7; }
-    .stButton > button { border-radius:10px; font-weight:650; }
-    .stButton > button[kind="primary"] { background:#10B981; border-color:#10B981;
-        color:#06281E !important; font-weight:800; }
-    .stButton > button[kind="primary"]:hover { background:#34D399; border-color:#34D399; color:#06281E !important; }
     div[data-testid="stAlert"] { border-radius:11px; }
+    @media (max-width: 640px) {
+        .top-nav { grid-template-columns:1fr auto; }
+        .workspace-badge { grid-column:1 / -1; grid-row:2; justify-self:start; }
+        .user-pill { grid-column:2; grid-row:1; }
+        .fee-grid, .redline-grid { grid-template-columns:1fr; }
+        .verdict-badge { white-space:normal; }
+    }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 st.markdown(
-    '<div class="hero"><div><div class="eyebrow">CREATOR FINANCE TERMINAL · LIVE DEAL INTELLIGENCE</div>'
-    '<h1>CreatorLedger <span style="color:#10B981">AI</span></h1>'
-    "<p>Underwrite the deal. Price your influence. Protect your rights.</p></div>"
-    '<div class="mono" style="color:#6EE7B7">CL / COCKPIT</div></div>',
+    '<div class="top-nav">'
+    '<div class="brand-mark"><span class="brand-icon">CL</span><span>CreatorLedger <span style="color:#10B981">AI</span></span></div>'
+    '<div class="workspace-badge">Workspace · Creator Deal Desk · Live</div>'
+    '<div class="user-pill"><span class="user-initials">AU</span><span>Abdulrahman Umar</span></div>'
+    '</div>',
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    '<div class="workspace-title">Underwrite the deal. Price your influence. Protect your rights.</div>',
     unsafe_allow_html=True,
 )
 
@@ -649,9 +728,34 @@ with st.sidebar:
         st.caption("Optional. If unavailable, analysis uses the deterministic local engine.")
     clean_key = "".join(ch for ch in (api_key or "") if 32 < ord(ch) < 127)
 
-    avg_views = st.slider("Average Views", 1_000, 2_000_000, 50_000, step=1_000)
-    engagement = st.slider("Engagement Rate (%)", 0.5, 20.0, 4.5, step=0.1, format="%.1f")
-    cpm = st.slider("Niche Base CPM ($)", 5.0, 150.0, 28.0, step=1.0, format="$%.2f")
+    avg_views = st.number_input(
+        "Average Views",
+        min_value=1_000,
+        max_value=2_000_000,
+        value=50_000,
+        step=5_000,
+        key="average_views",
+    )
+    engagement = st.number_input(
+        "Engagement Rate (%)",
+        min_value=0.5,
+        max_value=20.0,
+        value=4.5,
+        step=0.5,
+        format="%.1f",
+        key="engagement_rate",
+    )
+    cpm = st.number_input(
+        "Niche Base CPM ($)",
+        min_value=5.0,
+        max_value=150.0,
+        value=28.0,
+        step=2.0,
+        format="%.2f",
+        key="niche_base_cpm",
+    )
+
+    st.markdown('<div class="eyebrow">02 / AUDIENCE &amp; SAFETY</div>', unsafe_allow_html=True)
     audience = st.selectbox(
         "Audience Demographic",
         ["General (18+)", "80% Under 21 (Youth)", "25-44 High-Income Professionals"],
@@ -661,7 +765,7 @@ with st.sidebar:
         ["Auto-Detect from Contract", "Fintech / SaaS", "E-Commerce / Lifestyle", "Alcohol / Gambling / Crypto"],
     )
 
-    st.markdown('<div class="eyebrow">02 / DEAL FLOW</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">03 / DEAL FLOW</div>', unsafe_allow_html=True)
     for preset in PRESETS:
         st.button(
             preset.label,
@@ -680,7 +784,7 @@ with st.sidebar:
 col_ingest, col_report = st.columns([1.0, 1.35], gap="large")
 
 with col_ingest:
-    st.markdown('<div class="eyebrow">03 / DEAL INPUT WORKSPACE</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">02 / DEAL INPUT WORKSPACE</div>', unsafe_allow_html=True)
     uploaded_contract = st.file_uploader(
         "Drop a contract or browse (.pdf, .docx, .txt)",
         type=["pdf", "docx", "txt"],
@@ -709,8 +813,12 @@ with col_ingest:
     deal_text = st.text_area(
         "Contract / email / negotiation script",
         key="deal_text",
-        height=300,
+        height=260,
         placeholder="Paste your brand email, contract terms, or negotiation script here...",
+    )
+    st.markdown(
+        f'<div class="character-count">{len(deal_text):,} chars</div>',
+        unsafe_allow_html=True,
     )
     analyze_clicked = st.button(
         "⚡ Analyze & Price Deal (Ctrl+Enter)",
@@ -811,10 +919,10 @@ if "analysis" in st.session_state:
     score = max(0, min(100, score))
     denominator = max((metrics["views"] / 1000.0) * deal.deliverables_count, 0.1)
     effective_cpm = deal.offered_fee / denominator
-    target_cpm = fair_rate / denominator
+    target_cpm = round(fair_rate / denominator, 2)
     verdict, verdict_color = (
-        ("PREDATORY", "#FB7185") if score <= 44
-        else ("FAIR / NEEDS REDLINES", "#FBBF24") if score <= 74
+        ("PREDATORY", "#EF4444") if score <= 44
+        else ("FAIR / REDLINES NEEDED", "#F59E0B") if score <= 74
         else ("LUCRATIVE", "#10B981")
     )
 else:
@@ -825,7 +933,7 @@ else:
     flags = []
 
 with col_report:
-    st.markdown('<div class="eyebrow">04 / INTELLIGENCE REPORT</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">03 / INTELLIGENCE REPORT</div>', unsafe_allow_html=True)
     if deal is None:
         st.markdown(
             '<div class="glass-card"><div class="eyebrow">EXECUTIVE READINESS</div>'
@@ -833,87 +941,116 @@ with col_report:
             "<p>Set your creator profile, paste an offer or upload a contract, then run the analysis.</p></div>",
             unsafe_allow_html=True,
         )
-        readiness = st.columns(3)
+        readiness = st.columns(2)
         readiness[0].metric("Audience baseline", f"{metrics['views']:,.0f} views")
         readiness[1].metric("Engagement", f"{metrics['engagement']:.1f}%")
-        readiness[2].metric("Baseline CPM", f"${metrics['cpm']:.2f}")
+        readiness[0].metric("Baseline CPM", f"${metrics['cpm']:.2f}")
 
     if deal is not None:
         st.caption(f"Analysis source: {st.session_state['analysis_source']}")
+        if effective_cpm < metrics["cpm"]:
+            below_pct = (metrics["cpm"] - effective_cpm) / metrics["cpm"] * 100
+            st.markdown(
+                '<div class="lowball-banner">'
+                f"🚨 Lowball Alert: This equates to a <span class=\"mono\">${effective_cpm:.2f}</span> "
+                f"effective CPM — <span class=\"mono\">{below_pct:.1f}%</span> below your "
+                f"<span class=\"mono\">${metrics['cpm']:.2f}</span> baseline."
+                "</div>",
+                unsafe_allow_html=True,
+            )
         if brand_safety_mismatch:
             st.error("CRITICAL BRAND-SAFETY MISMATCH · High-risk category pitched to an under-21 audience.")
 
     verdict_tab, risk_tab, counter_tab = st.tabs(
-        ["1 · Deal Verdict & Valuation", "2 · Red Flags & Perpetual Rights", "3 · Counter-Offer & PDF Export"]
+        ["1 · Deal Verdict & CPM", "2 · Red Flags & Clause Redlines", "3 · Counter-Offer & PDF Export"]
     )
+    counter_email_text = ""
+    pdf_bytes = b""
 
     with verdict_tab:
         if deal is None:
             st.info("Your deal verdict, rate benchmarks, and payout scenario will appear here after analysis.")
         else:
             st.subheader(f"{deal.brand_name} · Deal verdict")
-            gauge_col, value_col = st.columns([1.0, 1.15], gap="medium")
+            gauge_col, fee_col = st.columns([0.72, 1.5], gap="medium", vertical_alignment="center")
             with gauge_col:
                 gauge = go.Figure(
-                    go.Indicator(
-                        mode="gauge+number",
-                        value=score,
-                        title={"text": "DEAL VERDICT", "font": {"color": "#CBD5E1", "size": 14}},
-                        number={"suffix": "/100", "font": {"color": "#F8FAFC", "size": 34}},
-                        gauge={
-                            "axis": {"range": [0, 100], "tickcolor": "#94A3B8"},
-                            "bar": {"color": verdict_color},
-                            "bgcolor": "#111827",
-                            "borderwidth": 0,
-                            "steps": [
-                                {"range": [0, 45], "color": "rgba(251,113,133,.18)"},
-                                {"range": [45, 75], "color": "rgba(251,191,36,.17)"},
-                                {"range": [75, 100], "color": "rgba(16,185,129,.17)"},
-                            ],
-                        },
+                    go.Pie(
+                        labels=["Score", "Remaining"],
+                        values=[score, 100 - score],
+                        hole=0.74,
+                        sort=False,
+                        direction="clockwise",
+                        marker={"colors": [verdict_color, "#1E293B"]},
+                        textinfo="none",
+                        hoverinfo="skip",
+                        showlegend=False,
                     )
                 )
                 gauge.update_layout(
-                    height=250,
-                    margin=dict(l=20, r=20, t=55, b=10),
-                    paper_bgcolor="rgba(17,24,39,.78)",
-                    font=dict(family="Plus Jakarta Sans", color="#F8FAFC"),
+                    height=210,
+                    margin=dict(l=0, r=0, t=0, b=0),
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    showlegend=False,
+                    annotations=[
+                        {
+                            "text": f"<b>{score}</b><br>/100",
+                            "x": 0.5,
+                            "y": 0.5,
+                            "showarrow": False,
+                            "font": {"family": "Roboto Mono", "size": 25, "color": "#F8FAFC"},
+                        }
+                    ],
                 )
                 st.plotly_chart(gauge, use_container_width=True, config={"displayModeBar": False})
-            with value_col:
                 st.markdown(
-                    f'<div class="glass-card"><div class="eyebrow">EXECUTIVE VERDICT</div>'
-                    f'<h2 style="color:{verdict_color};margin:.35rem 0">{verdict}</h2>'
-                    f'<p>Safety score <span class="mono">{score}/100</span></p></div>',
+                    f'<div class="verdict-badge" style="color:{verdict_color}">{verdict}</div>',
                     unsafe_allow_html=True,
                 )
-                st.metric("Recommended Target Rate", f"${fair_rate:,.2f}")
-                st.metric("Brand's Offered Fee", f"${deal.offered_fee:,.2f}")
-
-            if effective_cpm < metrics["cpm"]:
-                below_pct = (metrics["cpm"] - effective_cpm) / metrics["cpm"] * 100
-                st.error(
-                    f"⚠️ Lowball Alert: This equates to a ${effective_cpm:.2f} effective CPM—"
-                    f"{below_pct:.1f}% below your ${metrics['cpm']:.2f} baseline."
+            with fee_col:
+                offer_delta = (
+                    (fair_rate / deal.offered_fee - 1) * 100 if deal.offered_fee > 0 else None
                 )
-            st.markdown("#### CPM Benchmarking")
+                delta_label = f"{offer_delta:+.0f}% vs offer" if offer_delta is not None else "No fee offered"
+                st.markdown(
+                    '<div class="fee-grid">'
+                    '<div class="fee-card"><div class="fee-label">RECOMMENDED FEE</div>'
+                    f'<div class="fee-amount">${fair_rate:,.2f}</div>'
+                    f'<div class="fee-subtitle">{delta_label}</div></div>'
+                    '<div class="fee-card"><div class="fee-label">BRAND\'S OFFER</div>'
+                    f'<div class="fee-amount">${deal.offered_fee:,.2f}</div>'
+                    f'<div class="fee-subtitle">Effective CPM ${effective_cpm:.2f}</div></div>'
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
+
+            st.markdown("#### CPM Benchmarking · Rates per 1,000 views")
             benchmark = go.Figure(
                 go.Bar(
-                    x=["Your Baseline CPM", "Brand's Offered CPM", "Recommended Target CPM"],
-                    y=[metrics["cpm"], effective_cpm, target_cpm],
-                    marker_color=["#64748B", "#FB7185" if effective_cpm < metrics["cpm"] else "#FBBF24", "#10B981"],
-                    text=[f"${value:.2f}" for value in (metrics["cpm"], effective_cpm, target_cpm)],
+                    x=[metrics["cpm"], effective_cpm, target_cpm],
+                    y=["Your Baseline CPM", "Brand's Offer CPM", "Recommended Target CPM"],
+                    orientation="h",
+                    marker_color=["#3B82F6", "#EF4444", "#10B981"],
+                    texttemplate="$%{x:.2f}",
                     textposition="outside",
+                    cliponaxis=False,
+                    hovertemplate="$%{x:.2f} CPM<extra></extra>",
                 )
             )
+            max_cpm = max(metrics["cpm"], effective_cpm, target_cpm, 1.0)
             benchmark.update_layout(
-                height=300,
-                margin=dict(l=15, r=15, t=25, b=15),
-                paper_bgcolor="rgba(17,24,39,.78)",
-                plot_bgcolor="rgba(17,24,39,.78)",
-                font=dict(family="Plus Jakarta Sans", color="#F8FAFC"),
-                yaxis=dict(title="CPM (USD)", gridcolor="rgba(148,163,184,.16)", rangemode="tozero"),
-                xaxis=dict(color="#CBD5E1"),
+                height=210,
+                margin=dict(l=10, r=55, t=5, b=30),
+                paper_bgcolor="#0F172A",
+                plot_bgcolor="#0F172A",
+                font=dict(family="Roboto Mono", color="#F8FAFC", size=11),
+                xaxis=dict(
+                    title="CPM rate ($ / 1k views)",
+                    range=[0, max_cpm * 1.28],
+                    gridcolor="rgba(148,163,184,.16)",
+                    zeroline=False,
+                ),
+                yaxis=dict(autorange="reversed", automargin=True),
                 showlegend=False,
             )
             st.plotly_chart(benchmark, use_container_width=True, config={"displayModeBar": False})
@@ -924,90 +1061,126 @@ with col_report:
             st.success(
                 f"If you negotiate this up by +{uplift_pct}%, you earn an extra ${extra_revenue:,.2f}."
             )
-            payout_cols = st.columns(4)
+            payout_cols = st.columns(2)
             payout_cols[0].metric("50% upfront deposit", f"${fair_rate * .5:,.2f}")
             payout_cols[1].metric("50% on delivery", f"${fair_rate * .5:,.2f}")
-            payout_cols[2].metric("2.9% processing estimate", f"${deal.offered_fee * .029:,.2f}")
-            payout_cols[3].metric("25% tax reserve", f"${fair_rate * .25:,.2f}")
+            payout_cols = st.columns(2)
+            payout_cols[0].metric("2.9% processing estimate", f"${deal.offered_fee * .029:,.2f}")
+            payout_cols[1].metric("25% tax reserve", f"${fair_rate * .25:,.2f}")
             st.caption("Milestones use the recommended target rate; processing and tax figures are estimates.")
 
     with risk_tab:
         if deal is None:
             st.info("Contract clauses and creator-safe redlines will appear here after analysis.")
         else:
-            st.subheader("Perpetual Rights Scanner")
-            perpetual_clauses = extract_perpetual_clauses(analyzed_text)
-            if perpetual_clauses:
-                for clause in perpetual_clauses:
+            with st.expander("🚩 Red Flags & Perpetual Rights Scanner", expanded=True):
+                st.markdown("#### Perpetual Rights Scan")
+                perpetual_clauses = extract_perpetual_clauses(analyzed_text)
+                if perpetual_clauses:
+                    for clause in perpetual_clauses:
+                        st.markdown(
+                            '<div class="risk-card risk-critical"><span class="risk-icon">🛑</span>'
+                            '<span class="risk-badge">CRITICAL</span>'
+                            f"<span>{html.escape(clause)}</span></div>",
+                            unsafe_allow_html=True,
+                        )
+                else:
                     st.markdown(
-                        '<div class="risk-card risk-critical"><span class="risk-badge">CLAUSE HIT</span>'
-                        f"<span>{html.escape(clause)}</span></div>",
+                        '<div class="risk-card risk-compliant"><span class="risk-icon">✅</span>'
+                        '<span class="risk-badge">COMPLIANT</span>'
+                        "<span>No perpetual, irrevocable, or unpaid paid-ad whitelisting language detected.</span></div>",
                         unsafe_allow_html=True,
                     )
-            else:
-                st.markdown(
-                    '<div class="risk-card risk-compliant"><span class="risk-badge">CLEAR</span>'
-                    "<span>No perpetual, irrevocable, or unpaid paid-ad whitelisting language detected.</span></div>",
-                    unsafe_allow_html=True,
-                )
 
-            st.markdown("#### Risk & Brand-Safety Review")
-            if deal.ftc_compliant:
-                st.markdown(
-                    '<div class="risk-card risk-compliant"><span class="risk-badge">COMPLIANT</span>'
-                    "<span>FTC #ad disclosure is supported by the deal terms.</span></div>",
-                    unsafe_allow_html=True,
-                )
-            for flag in flags:
-                lower_flag = flag.lower()
-                severity = "CRITICAL" if any(
-                    term in lower_flag
-                    for term in ("perpetual", "hide #ad", "ftc", "disclosure", "brand-safety", "morality")
-                ) else "WARNING"
-                st.markdown(
-                    f'<div class="risk-card risk-{severity.lower()}"><span class="risk-badge">{severity}</span>'
-                    f"<span>{html.escape(flag)}</span></div>",
-                    unsafe_allow_html=True,
-                )
-            if not flags and not deal.ftc_compliant:
-                st.markdown(
-                    '<div class="risk-card risk-critical"><span class="risk-badge">CRITICAL</span>'
-                    "<span>FTC disclosure is missing or unclear.</span></div>",
-                    unsafe_allow_html=True,
-                )
+                st.markdown("#### Risk & Brand-Safety Review")
+                if deal.ftc_compliant:
+                    st.markdown(
+                        '<div class="risk-card risk-compliant"><span class="risk-icon">✅</span>'
+                        '<span class="risk-badge">COMPLIANT</span>'
+                        "<span>FTC #ad disclosure is supported by the deal terms.</span></div>",
+                        unsafe_allow_html=True,
+                    )
+                displayed_flags = list(flags)
+                if not deal.ftc_compliant and not any(
+                    "ftc" in flag.lower() or "disclosure" in flag.lower() for flag in displayed_flags
+                ):
+                    displayed_flags.append("FTC disclosure is missing or unclear")
+                if morality_clause and not any("morality" in flag.lower() for flag in displayed_flags):
+                    displayed_flags.append("Broad morality or conduct clause")
+                for flag in displayed_flags:
+                    lower_flag = flag.lower()
+                    severity = "CRITICAL" if any(
+                        term in lower_flag
+                        for term in ("perpetual", "hide #ad", "ftc", "disclosure", "brand-safety", "morality")
+                    ) else "WARNING"
+                    icon = "🛑" if severity == "CRITICAL" else "⚠️"
+                    st.markdown(
+                        f'<div class="risk-card risk-{severity.lower()}"><span class="risk-icon">{icon}</span>'
+                        f'<span class="risk-badge">{severity}</span>'
+                        f"<span>{html.escape(flag)}</span></div>",
+                        unsafe_allow_html=True,
+                    )
+                if not displayed_flags and deal.ftc_compliant:
+                    st.markdown(
+                        '<div class="risk-card risk-compliant"><span class="risk-icon">✅</span>'
+                        '<span class="risk-badge">COMPLIANT</span>'
+                        "<span>No additional contract risk flags were detected.</span></div>",
+                        unsafe_allow_html=True,
+                    )
 
-            st.markdown("#### Creator-Safe Clause Redlines")
-            redlines = build_clause_redlines(deal, flags)
-            if morality_clause:
-                redlines.append(
-                    {
-                        "Original Risky Term": "Broad morality, conduct, or reputation clause",
-                        "Recommended Creator Redline": (
-                            "Limit termination to material, objectively verifiable misconduct directly "
-                            "related to the campaign, with notice and a reasonable cure period."
-                        ),
-                    }
-                )
-            if brand_safety_mismatch:
-                redlines.append(
-                    {
-                        "Original Risky Term": f"{brand_category} campaign pitched to an under-21 audience",
-                        "Recommended Creator Redline": (
-                            "Exclude age-restricted products from this audience campaign or require "
-                            "verified 21+ audience targeting and written brand-safety approval."
-                        ),
-                    }
-                )
-            if redlines:
-                redline_frame = pd.DataFrame(redlines).rename(
-                    columns={
-                        "Original Risky Term": "Original Risky Clause",
-                        "Recommended Creator Redline": "Recommended Creator-Safe Redline",
-                    }
-                )
-                st.dataframe(redline_frame, hide_index=True, use_container_width=True)
-            else:
-                st.success("No high-priority clauses need a suggested redline.")
+                st.markdown("#### Interactive Creator-Safe Redlines")
+                redlines = build_clause_redlines(deal, flags)
+                if morality_clause:
+                    redlines.append(
+                        {
+                            "Original Risky Term": "Broad morality, conduct, or reputation clause",
+                            "Recommended Creator Redline": (
+                                "Limit termination to material, objectively verifiable misconduct directly "
+                                "related to the campaign, with notice and a reasonable cure period."
+                            ),
+                        }
+                    )
+                if brand_safety_mismatch:
+                    redlines.append(
+                        {
+                            "Original Risky Term": f"{brand_category} campaign pitched to an under-21 audience",
+                            "Recommended Creator Redline": (
+                                "Exclude age-restricted products from this audience campaign or require "
+                                "verified 21+ audience targeting and written brand-safety approval."
+                            ),
+                        }
+                    )
+                if redlines:
+                    for index, redline in enumerate(redlines):
+                        original_clause = redline["Original Risky Term"]
+                        recommended_clause = redline["Recommended Creator Redline"]
+                        st.markdown(
+                            '<div class="redline-card"><div class="redline-grid">'
+                            '<div><div class="redline-label">ORIGINAL RISKY CLAUSE</div>'
+                            f'<div class="redline-text">{html.escape(original_clause)}</div></div>'
+                            '<div><div class="redline-label">CREATOR-SAFE REPLACEMENT</div>'
+                            f'<div class="redline-text">{html.escape(recommended_clause)}</div></div>'
+                            "</div></div>",
+                            unsafe_allow_html=True,
+                        )
+                        if st.button(
+                            "✉️ Generate Counter-Offer",
+                            key=f"clause_counter_offer_{index}",
+                            use_container_width=True,
+                        ):
+                            show_clause_negotiation(
+                                deal.brand_name,
+                                original_clause,
+                                recommended_clause,
+                                fair_rate,
+                            )
+                else:
+                    st.markdown(
+                        '<div class="risk-card risk-compliant"><span class="risk-icon">✅</span>'
+                        '<span class="risk-badge">COMPLIANT</span>'
+                        "<span>No high-priority clauses need a suggested redline.</span></div>",
+                        unsafe_allow_html=True,
+                    )
 
     with counter_tab:
         if deal is None:
@@ -1024,29 +1197,77 @@ with col_report:
                 f"${deal.offered_fee * (1 - 0.029 - 0.25):,.2f}",
                 help="After estimated 2.9% processing fee and 25% tax reserve.",
             )
-            email = counter_email(deal, fair_rate, flags, metrics)
-            editable_email = st.text_area("Edit before sending", value=email, height=280, key="counter_email")
+            counter_email_text = counter_email(deal, fair_rate, flags, metrics)
+            editable_email = st.text_area(
+                "Edit before sending",
+                value=counter_email_text,
+                height=280,
+                key="counter_email",
+            )
+            counter_email_text = editable_email
             pdf_bytes = build_pdf_report(deal, fair_rate, score, flags, editable_email, metrics)
             safe_brand = re.sub(r"[^A-Za-z0-9_-]+", "-", deal.brand_name).strip("-").lower() or "deal"
-            download_cols = st.columns(3)
+            download_cols = st.columns(2)
             download_cols[0].download_button(
-                "📄 Download Intelligence Report (.pdf)",
-                data=pdf_bytes,
-                file_name=f"{safe_brand}-intelligence-report.pdf",
-                mime="application/pdf",
-                use_container_width=True,
-            )
-            download_cols[1].download_button(
                 "Download Brief (.md)",
                 data=build_markdown(deal, fair_rate, score, flags),
                 file_name=f"{safe_brand}-deal-brief.md",
                 mime="text/markdown",
                 use_container_width=True,
             )
-            download_cols[2].download_button(
+            download_cols[1].download_button(
                 "Download Ledger (.csv)",
                 data=build_ledger_csv(deal, fair_rate),
                 file_name="creatorledger-financial-ledger.csv",
                 mime="text/csv",
                 use_container_width=True,
+            )
+
+    safe_brand = (
+        re.sub(r"[^A-Za-z0-9_-]+", "-", deal.brand_name).strip("-").lower() or "deal"
+        if deal is not None
+        else "creatorledger"
+    )
+    clipboard_payload = (
+        json.dumps(counter_email_text, ensure_ascii=True)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    copy_button_html = f"""
+        <!doctype html><html><body style="margin:0;background:transparent;font-family:Arial,sans-serif">
+        <button id="copy-email" {'disabled' if not counter_email_text else ''} style="
+            width:100%;height:44px;border:1px solid #334155;border-radius:10px;
+            background:#0F172A;color:#F8FAFC;font-size:14px;font-weight:700;cursor:pointer">
+            📋 Copy Negotiation Email
+        </button>
+        <div id="copy-status" role="status" style="text-align:center;color:#34D399;font-size:12px;padding-top:3px"></div>
+        <script>
+        const emailText = {clipboard_payload};
+        const copyButton = document.getElementById("copy-email");
+        const copyStatus = document.getElementById("copy-status");
+        copyButton.addEventListener("click", async () => {{
+            try {{
+                await navigator.clipboard.writeText(emailText);
+                copyStatus.textContent = "✅ Copied to Clipboard!";
+                setTimeout(() => copyStatus.textContent = "", 2400);
+            }} catch (error) {{
+                copyStatus.textContent = "Clipboard access was blocked by the browser.";
+            }}
+        }});
+        </script></body></html>
+    """
+    with st.container(key="sticky_action_footer"):
+        footer_cols = st.columns(2, gap="medium")
+        with footer_cols[0]:
+            components.html(copy_button_html, height=56, scrolling=False)
+        with footer_cols[1]:
+            st.download_button(
+                "📄 Export PDF Report",
+                data=pdf_bytes,
+                file_name=f"{safe_brand}-intelligence-report.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                disabled=deal is None,
+                key="sticky_pdf_export",
             )
