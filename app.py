@@ -909,11 +909,6 @@ st.markdown(
         white-space:normal; box-shadow:0 8px 24px rgba(0,0,0,.35); opacity:0;
         visibility:hidden; pointer-events:none; z-index:200; }
     .tooltip:hover::after { opacity:1; visibility:visible; }
-    .report-pane { background:rgba(15,23,42,.5); border-left:1px solid #1E293B;
-        padding:0 0 0 1.1rem; min-width:0; }
-    .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
-        background:rgba(15,23,42,.5); border-left:1px solid #1E293B;
-        padding:0 0 0 1.1rem; min-width:0; }
     .skeleton-stack { display:grid; gap:12px; padding:1.25rem 0; }
     .skeleton-bar { height:54px; border:1px solid #1E293B; border-radius:10px;
         background:linear-gradient(90deg,#111827 25%,#1E293B 45%,#111827 65%);
@@ -955,7 +950,7 @@ st.markdown(
     :root { color-scheme:light; }
     .stApp, [data-testid="stAppViewContainer"] { background:#F8F9FA !important; color:#202124 !important; }
     [data-testid="stHeader"] { background:rgba(248,249,250,.92) !important; }
-    .block-container { max-width:1680px !important; padding-top:2.25rem !important; padding-bottom:4rem !important; }
+    .block-container { max-width:1240px !important; padding-top:2.25rem !important; padding-bottom:4rem !important; }
     h1,h2,h3,h4,p,span,div,label,.stMarkdown { color:#202124; }
     .stApp, .stApp button, .stApp input, .stApp textarea, .stApp [data-baseweb="select"] {
         font-family:'Plus Jakarta Sans',sans-serif; }
@@ -1035,11 +1030,22 @@ st.markdown(
     [data-testid="stTabs"] [role="tab"][aria-selected="true"] { color:#1A73E8 !important; }
     [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background:#1A73E8 !important; }
 
-    .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:first-child {
-        border-right:2px solid #DADCE0 !important; padding-right:24px !important; }
-    .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:nth-child(2) {
-        background:transparent !important; border:0 !important; padding-left:8px !important; }
-    .st-key-workspace_grid .redline-grid { grid-template-columns:minmax(0,1fr) !important; }
+    .st-key-command_zone {
+        box-sizing:border-box; max-width:1240px; margin:0 auto 24px; padding:18px 20px 20px;
+        background:#FFFFFF; border:1px solid #DADCE0; border-radius:12px;
+        border-bottom:1px solid #DADCE0; }
+    .st-key-report_zone { max-width:1240px; margin:0 auto; padding:0; }
+    .st-key-command_zone .eyebrow { margin:0 0 .75rem; }
+    .st-key-command_zone [data-testid="stFileUploader"] section {
+        min-height:2.5rem; display:flex; align-items:center; justify-content:center; }
+    .st-key-command_zone .stButton > button { min-height:2.6rem; }
+    .st-key-command_zone .stCaptionContainer { margin-top:.4rem; }
+    .analysis-complete-badge {
+        display:inline-block; margin-top:.45rem; padding:.35rem .55rem;
+        background:#E6F4EA; border:1px solid #CEEAD6; border-radius:999px;
+        color:#1E8E3E !important; font-size:.72rem; font-weight:700; white-space:nowrap; }
+    .st-key-report_zone .redline-grid { grid-template-columns:minmax(0,1fr) !important; }
+    [data-testid="stTabs"] [data-baseweb="tab"] { white-space:nowrap !important; }
     .dossier-card,.glass-card,.fee-card,.kpi-card,.financial-card,.redline-card {
         background:#FFFFFF !important; border:1px solid #DADCE0 !important;
         border-radius:12px !important; color:#202124 !important; box-shadow:0 1px 2px rgba(60,64,67,.06); }
@@ -1095,7 +1101,7 @@ st.markdown(
     .cpm-heading .tooltip,.section-heading .tooltip {
         color:#1A73E8 !important; border-color:#AECBFA !important; }
     .tooltip::after { background:#202124 !important; color:#FFFFFF !important; border-color:#5F6368 !important; }
-    .st-key-workspace_grid [data-testid="stPlotlyChart"] { background:#FFFFFF; border-radius:8px; }
+    .st-key-report_zone [data-testid="stPlotlyChart"] { background:#FFFFFF; border-radius:8px; }
     .lowball-banner { background:#FCE8E6 !important; border-color:#F4C7C3 !important; color:#D93025 !important; }
     .whatif-alert { background:#E6F4EA !important; border-color:#CEEAD6 !important; color:#1E8E3E !important; }
     .stAlert { background:#FFFFFF; }
@@ -1115,8 +1121,7 @@ st.markdown(
         .workspace-badge { grid-column:1 / -1; grid-row:2; justify-self:start; }
         .user-pill { grid-column:2; grid-row:1; }
         .dossier-meta { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
-        .st-key-workspace_grid [data-testid="stHorizontalBlock"] > div[data-testid="column"]:first-child {
-            padding-right:12px !important; }
+        .st-key-command_zone { padding:14px 12px 16px; }
     }
     </style>
     """,
@@ -1214,104 +1219,115 @@ with st.sidebar:
         on_click=_set_random_contract,
     )
 
-workspace_columns = st.container(key="workspace_grid")
-col_ingest, col_report = workspace_columns.columns([0.95, 1.55], gap="large")
+col_ingest = st.container(key="command_zone")
+col_report = st.container(key="report_zone")
 report_skeleton = col_report.empty()
 
 with col_ingest:
     st.markdown('<div class="eyebrow">03 / CONTRACT &amp; SCRIPT WORKSPACE</div>', unsafe_allow_html=True)
-    uploaded_contract = st.file_uploader(
-        "📎 Upload Contract (PDF, DOCX, TXT)",
-        type=["pdf", "docx", "txt"],
-        key="contract_upload",
-    )
-    if uploaded_contract is not None:
-        uploaded_bytes = uploaded_contract.getvalue()
-        fingerprint = hashlib.sha256(uploaded_contract.name.encode("utf-8") + b"\0" + uploaded_bytes).hexdigest()
-        if fingerprint != st.session_state["uploaded_contract_fingerprint"]:
-            try:
-                extracted_text = extract_contract_text(uploaded_contract.name, uploaded_bytes)
-                if not extracted_text.strip():
-                    raise ValueError("No readable text was found in the uploaded document.")
-                st.session_state["deal_text"] = extracted_text
-                st.session_state["uploaded_contract_message"] = f"Loaded text from {uploaded_contract.name}."
-            except Exception as error:
-                st.session_state["uploaded_contract_message"] = f"Could not read {uploaded_contract.name}: {error}"
-            st.session_state["uploaded_contract_fingerprint"] = fingerprint
-    upload_message = st.session_state.get("uploaded_contract_message")
-    if upload_message:
-        if upload_message.startswith("Could not read"):
-            st.error(upload_message)
-        else:
-            st.success(upload_message)
+    col_box, col_act = col_ingest.columns([2.3, 1.0], gap="medium")
+    with col_act:
+        uploaded_contract = st.file_uploader(
+            "📎 Upload Contract (PDF, DOCX, TXT)",
+            type=["pdf", "docx", "txt"],
+            key="contract_upload",
+        )
+        if uploaded_contract is not None:
+            uploaded_bytes = uploaded_contract.getvalue()
+            fingerprint = hashlib.sha256(
+                uploaded_contract.name.encode("utf-8") + b"\0" + uploaded_bytes
+            ).hexdigest()
+            if fingerprint != st.session_state["uploaded_contract_fingerprint"]:
+                try:
+                    extracted_text = extract_contract_text(uploaded_contract.name, uploaded_bytes)
+                    if not extracted_text.strip():
+                        raise ValueError("No readable text was found in the uploaded document.")
+                    st.session_state["deal_text"] = extracted_text
+                    st.session_state["uploaded_contract_message"] = f"Loaded text from {uploaded_contract.name}."
+                except Exception as error:
+                    st.session_state["uploaded_contract_message"] = f"Could not read {uploaded_contract.name}: {error}"
+                st.session_state["uploaded_contract_fingerprint"] = fingerprint
+        upload_message = st.session_state.get("uploaded_contract_message")
+        if upload_message:
+            if upload_message.startswith("Could not read"):
+                st.error(upload_message)
+            else:
+                st.success(upload_message)
 
-    deal_text = st.text_area(
-        "Contract / email / negotiation script",
-        key="deal_text",
-        height=260,
-        placeholder="Paste your brand email, contract terms, or negotiation script here...",
-    )
-    st.markdown(
-        f'<div class="character-count">{len(deal_text):,} chars</div>',
-        unsafe_allow_html=True,
-    )
-    analyze_clicked = st.button(
-        "⚡ Run Underwriting Analysis",
-        type="primary",
-        use_container_width=True,
-    )
-    st.caption("Upload a contract or paste deal terms. Gemini is optional; local analysis works instantly.")
+    with col_box:
+        deal_text = st.text_area(
+            "Contract / Email / Negotiation Script",
+            key="deal_text",
+            height=135,
+            placeholder="Paste your brand email, contract terms, or negotiation script here...",
+        )
+        st.markdown(
+            f'<div class="character-count">{len(deal_text):,} chars</div>',
+            unsafe_allow_html=True,
+        )
 
-    if analyze_clicked:
-        if not deal_text.strip():
-            st.warning("Paste or upload a sponsorship offer before running the analysis.")
-        else:
-            report_skeleton.markdown(
-                '<div class="skeleton-stack">'
-                '<div class="skeleton-bar"></div><div class="skeleton-bar"></div>'
-                '<div class="skeleton-bar"></div><div class="skeleton-bar"></div></div>',
-                unsafe_allow_html=True,
-            )
-            time.sleep(0.35)
-            st.session_state["analysis_warning"] = None
-            with st.status("Scanning sponsorship terms...", state="running", expanded=False) as scan_status:
-                st.markdown(
-                    '<div class="scan-banner">AI SCAN IN PROGRESS · EXTRACTING TERMS · CHECKING CREATOR RISK</div>',
+    with col_act:
+        analyze_clicked = st.button(
+            "⚡ Run Underwriting Analysis",
+            type="primary",
+            use_container_width=True,
+        )
+        st.caption("Gemini is optional; local analysis works instantly.")
+        if analyze_clicked:
+            if not deal_text.strip():
+                st.warning("Paste or upload a sponsorship offer before running the analysis.")
+            else:
+                report_skeleton.markdown(
+                    '<div class="skeleton-stack">'
+                    '<div class="skeleton-bar"></div><div class="skeleton-bar"></div>'
+                    '<div class="skeleton-bar"></div><div class="skeleton-bar"></div></div>',
                     unsafe_allow_html=True,
                 )
-                try:
-                    if clean_key:
-                        try:
-                            analysis, model_used = analyze_with_gemini(deal_text, clean_key)
-                            analysis_source = f"Live Gemini AI ({model_used})"
-                        except Exception as error:
+                time.sleep(0.35)
+                st.session_state["analysis_warning"] = None
+                with st.status("Scanning sponsorship terms...", state="running", expanded=False) as scan_status:
+                    st.markdown(
+                        '<div class="scan-banner">AI SCAN IN PROGRESS · EXTRACTING TERMS · CHECKING CREATOR RISK</div>',
+                        unsafe_allow_html=True,
+                    )
+                    try:
+                        if clean_key:
+                            try:
+                                analysis, model_used = analyze_with_gemini(deal_text, clean_key)
+                                analysis_source = f"Live Gemini AI ({model_used})"
+                            except Exception as error:
+                                analysis = analyze_without_ai(deal_text)
+                                analysis_source = "Local rule-based fallback"
+                                error_summary = str(error)[:140] or "Unknown error"
+                                st.session_state["analysis_warning"] = (
+                                    f"Gemini unavailable: {error_summary}. Showing local rule-based results."
+                                )
+                        else:
                             analysis = analyze_without_ai(deal_text)
-                            analysis_source = "Local rule-based fallback"
-                            error_summary = str(error)[:140] or "Unknown error"
-                            st.session_state["analysis_warning"] = (
-                                f"Gemini unavailable: {error_summary}. Showing local rule-based results."
-                            )
-                    else:
-                        analysis = analyze_without_ai(deal_text)
-                        analysis_source = "Local rule-based engine"
-                    st.session_state["analysis"] = analysis.model_dump()
-                    st.session_state["analysis_source"] = analysis_source
-                    st.session_state["analyzed_text"] = deal_text
-                    st.session_state["analysis_metrics"] = {
-                        "views": float(avg_views),
-                        "engagement": float(engagement),
-                        "cpm": float(cpm),
-                    }
-                    st.session_state["analysis_audience"] = audience
-                    st.session_state["analysis_brand_category"] = brand_category_choice
-                    scan_status.update(label="Deal analysis complete", state="complete", expanded=False)
-                except Exception as error:
-                    st.error(f"Deal analysis failed: {error}")
-                    scan_status.update(label="Analysis failed", state="error", expanded=True)
-            report_skeleton.empty()
+                            analysis_source = "Local rule-based engine"
+                        st.session_state["analysis"] = analysis.model_dump()
+                        st.session_state["analysis_source"] = analysis_source
+                        st.session_state["analyzed_text"] = deal_text
+                        st.session_state["analysis_metrics"] = {
+                            "views": float(avg_views),
+                            "engagement": float(engagement),
+                            "cpm": float(cpm),
+                        }
+                        st.session_state["analysis_audience"] = audience
+                        st.session_state["analysis_brand_category"] = brand_category_choice
+                        scan_status.update(label="Deal analysis complete", state="complete", expanded=False)
+                    except Exception as error:
+                        st.error(f"Deal analysis failed: {error}")
+                        scan_status.update(label="Analysis failed", state="error", expanded=True)
+                report_skeleton.empty()
 
-    if st.session_state.get("analysis_warning"):
-        st.warning(st.session_state["analysis_warning"])
+        if st.session_state.get("analyzed_text") == deal_text and st.session_state.get("analysis"):
+            st.markdown(
+                '<div class="analysis-complete-badge">✓ Deal analysis complete</div>',
+                unsafe_allow_html=True,
+            )
+        if st.session_state.get("analysis_warning"):
+            st.warning(st.session_state["analysis_warning"])
 
 if "analysis" in st.session_state:
     deal = DealAnalysis.model_validate(st.session_state["analysis"])
@@ -1485,7 +1501,7 @@ with col_report:
             benchmark.add_vline(x=metrics["cpm"], line_color="#1A73E8", line_width=2)
             benchmark.add_annotation(
                 x=metrics["cpm"],
-                y=1.0,
+                y=1.16,
                 yref="paper",
                 yshift=8,
                 text=f"BASELINE ${metrics['cpm']:.2f}",
@@ -1495,7 +1511,7 @@ with col_report:
             )
             benchmark.update_layout(
                 height=190,
-                margin=dict(l=10, r=58, t=22, b=18),
+                margin=dict(t=40, b=24, l=10, r=55),
                 paper_bgcolor="#FFFFFF",
                 plot_bgcolor="#FFFFFF",
                 font=dict(family="Roboto Mono", color="#202124", size=10),
