@@ -104,7 +104,7 @@ DEMO_SCENARIOS = (
         PRESETS[1].text,
     ),
     (
-        "🔁 Repeat Brand Lowball",
+        "🔁 Repeat Brand",
         "Brand: Apex Cloud. Offer: $2,600 for 1 dedicated YouTube video. "
         "30-day organic repost rights only. Payment is Net-15. Include clear #ad disclosure.",
     ),
@@ -520,6 +520,37 @@ def safety_score(deal: DealAnalysis, fair_rate: float, rush: bool) -> int:
     return max(0, min(100, score))
 
 
+def score_deduction_breakdown(
+    deal: DealAnalysis,
+    fair_rate: float,
+    rush: bool,
+    brand_safety_mismatch: bool = False,
+) -> list[tuple[str, int]]:
+    """Return the same point deductions applied by the displayed safety score."""
+    deductions: list[tuple[str, int]] = []
+    if deal.usage_rights_months >= 999:
+        deductions.append(("Perpetual usage rights", 35))
+    if deal.payment_terms_days >= 60:
+        deductions.append(("Payment terms of Net-60 or longer", 20))
+    if not deal.ftc_compliant:
+        deductions.append(("FTC disclosure not confirmed", 20))
+    if deal.usage_rights_months and any(
+        "without a separate usage fee" in flag.lower() for flag in deal.risk_flags
+    ):
+        deductions.append(("Usage included without a separate fee", 15))
+    if deal.exclusivity_months > 1:
+        deductions.append(("Category exclusivity over one month", 10))
+    if fair_rate > 0:
+        pricing_penalty = min(25, int(max(0, 1 - deal.offered_fee / fair_rate) * 25))
+        if pricing_penalty:
+            deductions.append(("Offer below fair-market target", pricing_penalty))
+    if rush:
+        deductions.append(("Turnaround under 72 hours", 5))
+    if brand_safety_mismatch:
+        deductions.append(("Under-21 audience / restricted category mismatch", 25))
+    return deductions
+
+
 def counter_email(
     deal: DealAnalysis,
     fair_rate: float,
@@ -710,7 +741,7 @@ def build_rate_card_pdf(
         * metrics["cpm"]
         * (1 + metrics["engagement"] / 10)
     )
-    pdf.set_fill_color(26, 115, 232)
+    pdf.set_fill_color(79, 70, 229)
     pdf.rect(0, 0, 210, 34, style="F")
     pdf.set_text_color(255, 255, 255)
     pdf.set_xy(16, 10)
@@ -735,7 +766,7 @@ def build_rate_card_pdf(
         ),
     )
 
-    pdf.set_fill_color(232, 240, 254)
+    pdf.set_fill_color(238, 242, 255)
     pdf.set_draw_color(218, 220, 224)
     pdf.rect(16, 75, 178, 24, style="DF")
     pdf.set_xy(20, 78)
@@ -744,7 +775,7 @@ def build_rate_card_pdf(
     pdf.cell(0, 5, "BASE MEDIA VALUE PER DELIVERABLE")
     pdf.set_xy(20, 84)
     pdf.set_font("Helvetica", "B", 17)
-    pdf.set_text_color(26, 115, 232)
+    pdf.set_text_color(79, 70, 229)
     pdf.cell(0, 10, f"${base_value:,.2f}")
 
     pdf.set_text_color(32, 33, 36)
@@ -913,25 +944,51 @@ def render_kpi_grid(items: list[tuple[str, str]]) -> None:
     st.markdown(f'<div class="kpi-grid">{cards}</div>', unsafe_allow_html=True)
 
 
-def render_underwriting_dossier(deal: DealAnalysis | None, score: int | None) -> None:
+def render_underwriting_dossier(
+    deal: DealAnalysis | None,
+    score: int | None,
+    fair_rate: float | None = None,
+) -> None:
     """Render the executive deal identity and terms ahead of the report tabs."""
     if deal is None:
-        title = "Awaiting contract — Sponsorship Valuation & Risk Audit"
+        title = "Sponsorship Valuation & Risk Audit"
         status, status_class = "AWAITING ANALYSIS", "status-pending"
         deliverables, usage, exclusivity, payment = "—", "—", "—", "—"
+        brand = "Creator Deal Desk"
+        insight = "Analyze a sponsorship offer to see its pricing, terms, and safety verdict."
+        comparison = ""
     else:
-        title = f"{deal.brand_name} — Sponsorship Valuation & Risk Audit"
-        if score is not None and score <= 44:
-            status, status_class = "REJECT / COUNTER", "status-reject"
-        elif score is not None and score <= 74:
-            status, status_class = "REDLINE REQUIRED", "status-redline"
+        title = deal.brand_name
+        brand = deal.brand_name
+        if score is not None and score <= 40:
+            status, status_class = "REJECT", "status-reject"
+        elif score is not None and score <= 70:
+            status, status_class = "COUNTER RECOMMENDED", "status-redline"
         else:
             status, status_class = "CLEARED TO SIGN", "status-cleared"
+        target = fair_rate or 0.0
+        if deal.offered_fee >= target and target > 0:
+            above_pct = (deal.offered_fee - target) / target * 100
+            insight = f"This offer is {above_pct:.0f}% above fair market."
+        else:
+            gap = max(0.0, target - deal.offered_fee)
+            below_pct = gap / target * 100 if target else 0.0
+            insight = f"Underpayment gap: ${gap:,.2f} — {below_pct:.0f}% below fair-market target."
+        scale = max(deal.offered_fee, target, 1.0)
+        comparison = (
+            '<div class="hero-comparison">'
+            '<div class="hero-comparison-heading"><span>BRAND OFFER</span><span>TARGET ASK</span></div>'
+            '<div class="hero-comparison-track">'
+            f'<span class="hero-offer-bar" style="width:{deal.offered_fee / scale * 100:.2f}%"></span>'
+            '</div><div class="hero-comparison-values">'
+            f'<span>${deal.offered_fee:,.2f}</span><span>${target:,.2f}</span></div></div>'
+        )
         deliverables = f"{deal.deliverables_count} deliverables"
         usage = "Perpetual" if deal.usage_rights_months >= 999 else f"{deal.usage_rights_months} mo"
         exclusivity = f"{deal.exclusivity_months} months"
         payment = f"Net-{deal.payment_terms_days}"
 
+    initials = "".join(part[0] for part in re.findall(r"[A-Za-z0-9]+", brand)[:2]).upper() or "CL"
     metadata = (
         ("DELIVERABLES", deliverables),
         ("USAGE", usage),
@@ -946,12 +1003,15 @@ def render_underwriting_dossier(deal: DealAnalysis | None, score: int | None) ->
         for label, value in metadata
     )
     st.markdown(
-        '<div class="dossier-card">'
+        '<div class="dossier-card hero-card">'
+        '<div class="hero-identity">'
+        f'<div class="brand-avatar">{html.escape(initials)}</div>'
+        '<div class="hero-brand-copy">'
         '<div class="dossier-kicker">UNDERWRITING DOSSIER · REPORT #CL-2026</div>'
-        '<div class="dossier-heading">'
-        f'<div class="dossier-title">{html.escape(title)}</div>'
-        f'<div class="status-pill {status_class}">{status}</div>'
-        "</div>"
+        f'<div class="dossier-title">{html.escape(title)}</div></div>'
+        f'<div class="status-pill {status_class}">{status}</div></div>'
+        f'<div class="hero-insight">{html.escape(insight)}</div>'
+        f"{comparison}"
         f'<div class="dossier-meta">{meta_html}</div>'
         "</div>",
         unsafe_allow_html=True,
@@ -965,26 +1025,35 @@ def render_valuation_audit(
     underpayment_gap: float,
 ) -> None:
     """Render the institutional valuation inputs and fee reconciliation."""
+    icon_svg = {
+        "eye": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>',
+        "usage": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 17 6l3 6M18.4 15A7 7 0 0 1 7 18l-3-6"/></svg>',
+        "lock": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg>',
+        "rush": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-3 8h7l-6 12 2-9H6l7-11Z"/></svg>',
+    }
     rows = [
-        ("Base Media Value (Views × CPM × Engagement)", rate_parts["Base deliverable rate"], ""),
+        ("eye", "Base Media Value", rate_parts["Base deliverable rate"], "0%"),
         (
-            "Commercial Usage / Whitelisting Surcharge",
+            "usage", "Commercial Usage",
             rate_parts["Usage rights surcharge"],
-            f"{rate_parts['Usage uplift']:.0%}",
+            f"+{rate_parts['Usage uplift']:.0%}" if rate_parts["Usage uplift"] else "0%",
         ),
         (
-            'Category Exclusivity Surcharge <span class="tooltip" data-tooltip="A fee for agreeing not to work with competing brands for a defined period.">?</span>',
+            "lock", "Category Exclusivity",
             rate_parts["Exclusivity surcharge"],
-            f"{rate_parts['Exclusivity uplift']:.0%}",
+            f"+{rate_parts['Exclusivity uplift']:.0%}" if rate_parts["Exclusivity uplift"] else "0%",
         ),
-        ("Rush Turnaround Surcharge", rate_parts["Rush fee"], f"{rate_parts['Rush uplift']:.0%}"),
+        (
+            "rush", "Rush Turnaround", rate_parts["Rush fee"],
+            f"+{rate_parts['Rush uplift']:.0%}" if rate_parts["Rush uplift"] else "0%",
+        ),
     ]
     body = "".join(
         "<tr>"
-        f"<td>{label if label.startswith('Category Exclusivity') else html.escape(label)}"
-        + (f' <span class="valuation-rate">({multiplier})</span>' if multiplier else "")
+        f'<td><span class="valuation-row-icon">{icon_svg[icon]}</span>{html.escape(label)}'
+        + f' <span class="valuation-chip">{html.escape(multiplier)}</span>'
         + f"</td><td>${amount:,.2f}</td></tr>"
-        for label, amount, multiplier in rows
+        for icon, label, amount, multiplier in rows
     )
     st.markdown(
         '<div class="valuation-table-wrap"><table class="valuation-table">'
@@ -1034,7 +1103,7 @@ def show_clause_negotiation(
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
     :root { color-scheme: dark; }
     .stApp { background: #0A0F1C; color: #F8FAFC; font-family: 'Inter', sans-serif; }
     [data-testid="stSidebar"] { background: #020617; border-right: 1px solid #1E293B; }
@@ -1269,16 +1338,229 @@ st.markdown(
 st.markdown(
     """
     <style>
+    :root {
+        --indigo:#4F46E5; --indigo-hover:#4338CA; --indigo-soft:#EEF2FF;
+        --emerald:#059669; --emerald-soft:#ECFDF5;
+        --amber:#D97706; --amber-soft:#FFFBEB;
+        --rose:#E11D48; --rose-soft:#FFF1F2;
+        --ink:#111827; --heading:#1F2937; --body:#374151; --muted:#6B7280;
+        --line:#E5E7EB; --canvas:#F9FAFB;
+    }
+    .stApp, [data-testid="stAppViewContainer"] { background:var(--canvas) !important; color:var(--body) !important; }
+    .stApp, .stApp button, .stApp input, .stApp textarea, .stApp [data-baseweb="select"] {
+        font-family:'Inter',sans-serif !important; }
+    h1 { color:var(--ink) !important; font-size:26px !important; font-weight:700 !important; }
+    h2,h3,h4 { color:var(--heading) !important; font-weight:650 !important; }
+    .stMarkdown p, [data-testid="stCaptionContainer"] p { color:var(--body) !important; }
+    .eyebrow,.dossier-kicker,.dossier-meta-label,.kpi-label,.financial-label,.redline-label,
+    .valuation-table th,.fee-label,.hero-comparison-heading {
+        color:var(--muted) !important; font-family:'Inter',sans-serif !important;
+        font-size:11.5px !important; font-weight:700 !important; letter-spacing:.06em !important;
+        text-transform:uppercase; }
+    .block-container { max-width:1440px !important; }
+    .top-nav { position:relative; overflow:hidden; background:#FFFFFF !important;
+        border:1px solid var(--line) !important; border-radius:14px !important;
+        box-shadow:0 1px 3px rgba(15,23,42,.05),0 6px 16px rgba(15,23,42,.03) !important; }
+    .top-nav::before { height:2px !important; background:linear-gradient(90deg,var(--indigo),var(--emerald)) !important; }
+    .top-nav::after { content:""; position:absolute; inset:0; pointer-events:none; opacity:.04;
+        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36'%3E%3Cpath d='M0 0H36M0 0V36' fill='none' stroke='%234F46E5' stroke-width='1'/%3E%3C/svg%3E"); }
+    .brand-mark,.brand-mark span { color:var(--ink) !important; }
+    .brand-icon { background:var(--indigo-soft) !important; color:var(--indigo) !important; }
+    .brand-mark .brand-icon { color:var(--indigo) !important; }
+    .workspace-badge { background:#F9FAFB !important; border-color:var(--line) !important; color:var(--body) !important; }
+    .user-pill { background:#FFFFFF !important; border-color:var(--line) !important; color:var(--body) !important; }
+    .user-initials { background:var(--indigo-soft) !important; color:var(--indigo) !important; }
+    .workspace-title { color:var(--ink) !important; font-size:20px !important; font-weight:650 !important; }
+    [data-testid="stSidebar"],[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+        background:#FFFFFF !important; border-right-color:var(--line) !important; }
+    [data-testid="stSidebar"] label,[data-testid="stWidgetLabel"] * { color:var(--body) !important; }
+    [data-testid="stSidebar"] input,[data-testid="stSidebar"] textarea,
+    [data-testid="stSidebar"] [data-baseweb="select"] > div,
+    input,textarea,[data-baseweb="input"] input,[data-baseweb="select"] > div {
+        background:#FFFFFF !important; color:var(--ink) !important; border-color:var(--line) !important; }
+    [data-testid="stSidebar"] hr { border-color:var(--line) !important; }
+    .st-key-workspace_nav [role="radiogroup"] { border-color:var(--line) !important; }
+    .st-key-workspace_nav [role="radiogroup"] label {
+        background:#FFFFFF !important; border-color:var(--line) !important; color:var(--body) !important; }
+    .st-key-workspace_nav [role="radiogroup"] label:has(input:checked),
+    .st-key-workspace_nav [role="radio"][aria-checked="true"] {
+        color:var(--indigo) !important; border-color:#C7D2FE !important; background:var(--indigo-soft) !important; }
+    [data-testid="stTabs"] [role="tab"] { color:var(--muted) !important; }
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] { color:var(--indigo) !important; }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background:var(--indigo) !important; }
+    .st-key-command_zone,.workspace-card,.dossier-card,.glass-card,.fee-card,.kpi-card,
+    .financial-card,.redline-card,.risk-card,.contract-document,.valuation-table-wrap {
+        background:#FFFFFF !important; border-color:var(--line) !important; border-radius:14px !important;
+        box-shadow:0 1px 3px rgba(15,23,42,.05),0 6px 16px rgba(15,23,42,.03) !important;
+        transition:transform .18s ease,box-shadow .18s ease; }
+    .workspace-card,.glass-card,.fee-card,.redline-card { padding:22px !important; }
+    .workspace-card:hover,.kpi-card:hover,.financial-card:hover,.redline-card:hover {
+        transform:translateY(-2px); box-shadow:0 7px 20px rgba(15,23,42,.09) !important; }
+    .st-key-command_zone { border-bottom-color:var(--line) !important; }
+    .dossier-card { padding:22px !important; }
+    .dossier-title { color:var(--ink) !important; font-size:26px !important; line-height:1.2 !important; }
+    .dossier-meta { gap:16px !important; }
+    .dossier-meta-item { border-color:var(--line) !important; }
+    .dossier-meta-value { color:var(--heading) !important; font-family:'JetBrains Mono',monospace !important; }
+    .brand-avatar { display:grid; place-items:center; flex:0 0 56px; width:56px; height:56px;
+        border-radius:50%; background:linear-gradient(135deg,var(--indigo-soft),var(--rose-soft));
+        color:var(--indigo); font:800 18px 'Inter',sans-serif; border:1px solid #E0E7FF; }
+    .hero-card { animation:fadeSlideIn .35s ease both; }
+    .hero-identity { display:flex; align-items:center; gap:14px; }
+    .hero-brand-copy { min-width:0; flex:1; }
+    .hero-insight { margin:18px 0 10px; color:var(--heading); font-size:15px; font-weight:600; }
+    .hero-comparison { padding:12px 14px; background:#F9FAFB; border:1px solid var(--line); border-radius:10px; }
+    .hero-comparison-heading,.hero-comparison-values { display:flex; justify-content:space-between; gap:12px; }
+    .hero-comparison-values { margin-top:6px; color:var(--heading); font:600 12px 'JetBrains Mono',monospace; }
+    .hero-comparison-track { height:8px; margin-top:7px; background:#D1D5DB; border-radius:999px; overflow:hidden; }
+    .hero-offer-bar { display:block; height:100%; background:var(--rose); border-radius:inherit; }
+    .status-reject { color:var(--rose) !important; background:var(--rose-soft) !important; border-color:#FECDD3 !important; box-shadow:none !important; }
+    .status-redline { color:var(--amber) !important; background:var(--amber-soft) !important; border-color:#FDE68A !important; }
+    .status-cleared { color:var(--emerald) !important; background:var(--emerald-soft) !important; border-color:#A7F3D0 !important; }
+    .status-pending { color:var(--muted) !important; background:#F3F4F6 !important; border-color:var(--line) !important; }
+    .kpi-value,.financial-amount,.financial-subtitle,.gap-amount,.radial-score,
+    .dossier-meta-value,.valuation-table td:last-child,.stNumberInput input,.rate-price {
+        font-family:'JetBrains Mono',monospace !important; font-variant-numeric:tabular-nums !important; }
+    .kpi-label,.financial-label,.dossier-meta-label,.valuation-table th { color:var(--muted) !important; }
+    .financial-card.offer { background:var(--rose-soft) !important; border-color:#FECDD3 !important; }
+    .financial-card.target { background:var(--emerald-soft) !important; border-color:#A7F3D0 !important; }
+    .financial-card.offer .financial-amount,.gap-amount,.valuation-offer td { color:var(--rose) !important; }
+    .financial-card.target .financial-amount,.valuation-total td { color:var(--emerald) !important; }
+    .financial-subtitle,.fee-subtitle,.valuation-rate { color:var(--muted) !important; }
+    .gap-card { background:var(--amber-soft) !important; border-color:#FDE68A !important; }
+    .gap-arrow { background:#FEF3C7 !important; color:var(--amber) !important; }
+    .valuation-table tbody tr:nth-child(odd) { background:#F9FAFB !important; }
+    .valuation-table tbody tr:nth-child(even) { background:#FFFFFF !important; }
+    .valuation-table td,.valuation-table th { color:var(--body); }
+    .valuation-table tr.valuation-total { background:var(--emerald-soft) !important; }
+    .valuation-total td { color:var(--emerald) !important; border-top:1px solid #A7F3D0 !important; }
+    .valuation-gap td { color:var(--rose) !important; border-top:2px solid var(--line) !important; }
+    .valuation-row-icon { display:inline-grid; place-items:center; width:20px; margin-right:8px; vertical-align:middle; }
+    .valuation-row-icon svg { width:17px; height:17px; fill:none; stroke:var(--indigo); stroke-width:1.7;
+        stroke-linecap:round; stroke-linejoin:round; }
+    .valuation-chip { display:inline-block; margin-left:6px; padding:2px 7px; border-radius:999px;
+        background:var(--indigo-soft); color:var(--indigo); font:700 10px 'JetBrains Mono',monospace; }
+    .radial-track { stroke:#E5E7EB !important; }
+    .radial-score { fill:var(--ink) !important; }
+    .radial-caption,.safety-caption { fill:var(--muted) !important; color:var(--muted) !important; }
+    .radial-status-icon { width:24px; height:24px; margin:0 0 5px; fill:none; stroke:currentColor;
+        stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+    .radial-progress { animation:drawArc .85s cubic-bezier(.2,.8,.2,1) both; }
+    @keyframes drawArc { from { stroke-dashoffset:var(--gauge-circumference); } to { stroke-dashoffset:var(--gauge-offset); } }
+    .gauge-tooltip { position:relative; cursor:help; }
+    .gauge-tooltip::after { content:attr(data-tooltip); position:absolute; left:50%; bottom:calc(100% + 8px);
+        transform:translateX(-50%); width:max-content; max-width:280px; white-space:pre-line;
+        padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:#111827;
+        color:#FFFFFF; font:500 11px 'Inter',sans-serif; opacity:0; visibility:hidden; z-index:200; }
+    .gauge-tooltip:hover::after { opacity:1; visibility:visible; }
+    .risk-card { box-shadow:0 1px 3px rgba(15,23,42,.05) !important; color:var(--body) !important; }
+    .risk-critical { border-left-color:var(--rose) !important; }
+    .risk-critical .risk-badge { color:var(--rose) !important; }
+    .risk-warning { border-left-color:var(--amber) !important; }
+    .risk-warning .risk-badge { color:var(--amber) !important; }
+    .risk-compliant { border-left-color:var(--emerald) !important; }
+    .risk-compliant .risk-badge { color:var(--emerald) !important; }
+    .risk-mark-critical { background:var(--rose-soft) !important; color:var(--rose) !important; text-decoration:underline wavy var(--rose); }
+    .risk-mark-warning { background:var(--amber-soft) !important; color:var(--amber) !important; text-decoration:underline var(--amber); }
+    .redline-original { background:var(--rose-soft) !important; border-color:#FECDD3 !important; }
+    .redline-replacement { background:var(--emerald-soft) !important; border-color:#A7F3D0 !important; }
+    .redline-text { color:var(--body) !important; }
+    .contract-document { color:var(--body) !important; border-color:var(--line) !important; }
+    .contract-view-card { margin:.6rem 0 1rem; padding:18px; border:1px solid var(--line);
+        border-radius:12px; background:#FFFFFF; color:var(--body); line-height:1.8; overflow-wrap:anywhere; }
+    .redline-detail-card { margin:.7rem 0; padding:16px; border:1px solid var(--line);
+        border-radius:12px; background:#FFFFFF; }
+    .redline-detail-card > .risk-badge.risk-critical { color:var(--rose) !important; }
+    .redline-detail-card > .risk-badge.risk-warning { color:var(--amber) !important; }
+    .whatif-grid { padding:16px; border:1px solid var(--line); border-radius:14px; background:#FFFFFF; }
+    .st-key-whatif_controls,.st-key-whatif_summary { padding:16px; border:1px solid var(--line);
+        border-radius:14px; background:#FFFFFF; margin:.5rem 0; }
+    .scenario-bar { position:relative; height:12px; margin:12px 0 7px; border-radius:999px;
+        background:#E5E7EB; overflow:hidden; }
+    .scenario-offer,.scenario-target { position:absolute; inset:0 auto 0 0; border-radius:inherit; }
+    .scenario-offer { background:var(--rose); opacity:.82; }
+    .scenario-target { height:4px; top:4px; background:var(--emerald); border-radius:999px; }
+    .scenario-bar-labels { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
+        color:var(--muted); font:600 11px 'JetBrains Mono',monospace; }
+    .whatif-alert { background:var(--indigo-soft) !important; border-color:#C7D2FE !important; color:var(--heading) !important; }
+    .lowball-banner { background:var(--rose-soft) !important; border-color:#FECDD3 !important; color:var(--rose) !important; }
+    .cpm-heading,.section-heading { color:var(--heading) !important; font-size:19px !important; font-weight:650 !important; }
+    .tooltip::after { background:#111827 !important; color:#FFFFFF !important; border-color:#374151 !important; }
+    .stButton > button,.stDownloadButton > button {
+        border-radius:10px !important; font-weight:650 !important; transition:transform .16s ease,box-shadow .16s ease !important; }
+    .stButton > button:not([kind="primary"]),.stDownloadButton > button {
+        background:#FFFFFF !important; border:1px solid var(--line) !important; color:var(--heading) !important; }
+    .stButton > button:not([kind="primary"]):hover,.stDownloadButton > button:hover {
+        border-color:#A5B4FC !important; color:var(--indigo) !important; transform:translateY(-1px); }
+    .stButton > button[kind="primary"] {
+        background:var(--indigo) !important; border-color:var(--indigo) !important; color:#FFFFFF !important;
+        box-shadow:0 4px 12px rgba(79,70,229,.18) !important; animation:none !important; }
+    .stButton > button[kind="primary"]:hover { background:var(--indigo-hover) !important; border-color:var(--indigo-hover) !important; }
+    [data-testid="stSidebar"] .stButton > button { background:#FFFFFF !important; color:var(--body) !important; border-color:var(--line) !important; }
+    .demo-strip .stButton > button { min-height:66px; white-space:normal; background:#FFFFFF !important; }
+    .st-key-sticky_action_footer { background:rgba(255,255,255,.96) !important; border-color:var(--line) !important; }
+    .st-key-sticky_action_footer [data-testid="stDownloadButton"] button {
+        background:#FFFFFF !important; border-color:var(--line) !important; color:var(--heading) !important; }
+    .workspace-card { border-radius:14px !important; }
+    .package-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:.6rem 0 1rem; }
+    .package-card { padding:18px; border:1px solid var(--line); border-radius:12px; background:#FFFFFF;
+        transition:transform .18s ease,box-shadow .18s ease; }
+    .package-card:hover { transform:translateY(-2px); box-shadow:0 7px 20px rgba(15,23,42,.09); }
+    .package-name { color:var(--heading); font-weight:700; font-size:14px; }
+    .package-price { margin-top:10px; color:var(--indigo); font:700 20px 'JetBrains Mono',monospace; }
+    .package-description { min-height:34px; margin-top:6px; color:var(--muted); font-size:12px; }
+    .media-kit-identity { display:flex; align-items:center; gap:14px; margin:14px 0 8px; }
+    .creator-avatar { flex-basis:64px; width:64px; height:64px; font-size:20px; }
+    .media-kit-name { margin:0 !important; color:var(--ink) !important; }
+    .media-kit-handle { margin-top:3px; color:var(--indigo); font:600 13px 'JetBrains Mono',monospace; }
+    .niche-tag { display:inline-block; margin:4px 0 0; padding:6px 10px; border-radius:999px;
+        background:var(--indigo-soft); color:var(--indigo); font-size:11px; font-weight:700; }
+    .policy-badges { display:flex; flex-wrap:wrap; gap:8px; }
+    .policy-badge { padding:8px 11px; border-radius:999px; background:var(--indigo-soft); color:var(--indigo);
+        font-size:11px; font-weight:650; display:inline-flex; align-items:center; gap:6px; }
+    .policy-badge svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7;
+        stroke-linecap:round; stroke-linejoin:round; }
+    .portfolio-kpi { position:relative; }
+    .portfolio-trend { display:inline-block; margin-top:8px; color:var(--emerald); font-size:11px; font-weight:700; }
+    .portfolio-table tbody tr:nth-child(odd) { background:#F9FAFB; }
+    .portfolio-table th,.portfolio-table td { border-color:var(--line) !important; color:var(--body) !important; }
+    .portfolio-table th { color:var(--muted) !important; }
+    .status-tag { display:inline-block; padding:4px 8px; border-radius:999px; font-size:10px; font-weight:700; }
+    .status-tag-closed { background:var(--emerald-soft); color:var(--emerald); }
+    .status-tag-countered { background:var(--indigo-soft); color:var(--indigo); }
+    .status-tag-declined { background:var(--rose-soft); color:var(--rose); }
+    .status-tag-analyzed { background:var(--amber-soft); color:var(--amber); }
+    .empty-state { margin:1rem 0; padding:30px; text-align:center; border:1px dashed #C7D2FE;
+        border-radius:14px; background:#FFFFFF; }
+    .empty-state svg { width:120px; height:86px; fill:none; stroke:var(--indigo); stroke-width:2;
+        stroke-linecap:round; stroke-linejoin:round; }
+    .portfolio-counter { animation:countPop .35s ease both; }
+    @keyframes countPop { from { opacity:.3; transform:translateY(7px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes fadeSlideIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+    [data-testid="stTabs"] [data-testid="stTabContent"],.risk-card,.kpi-card { animation:fadeSlideIn .3s ease both; }
+    @media (max-width:760px) {
+        .hero-identity { align-items:flex-start; flex-wrap:wrap; }
+        .package-grid { grid-template-columns:1fr; }
+        .status-pill { white-space:normal; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+    <style>
     :root { color-scheme:light; }
     .stApp, [data-testid="stAppViewContainer"] { background:#F8F9FA !important; color:#202124 !important; }
     [data-testid="stHeader"] { background:rgba(248,249,250,.92) !important; }
     .block-container { max-width:1240px !important; padding-top:2.25rem !important; padding-bottom:4rem !important; }
     h1,h2,h3,h4,p,span,div,label,.stMarkdown { color:#202124; }
     .stApp, .stApp button, .stApp input, .stApp textarea, .stApp [data-baseweb="select"] {
-        font-family:'Plus Jakarta Sans',sans-serif; }
+        font-family:'Inter',sans-serif; }
     .mono,.kpi-value,.financial-amount,.financial-subtitle,.gap-amount,.radial-score,
     .dossier-meta-value,.valuation-table td:last-child,.stNumberInput input {
-        font-family:'Roboto Mono',monospace !important; font-variant-numeric:tabular-nums; }
+        font-family:'JetBrains Mono',monospace !important; font-variant-numeric:tabular-nums; }
 
     .top-nav { position:sticky; top:2rem; z-index:100; display:grid;
         grid-template-columns:1fr auto 1fr; align-items:center; gap:1rem;
@@ -1299,7 +1581,7 @@ st.markdown(
 
     .eyebrow,.dossier-kicker,.dossier-meta-label,.kpi-label,.financial-label,.redline-label,
     .valuation-table th,.fee-label {
-        color:#5F6368 !important; font-family:'Plus Jakarta Sans',sans-serif !important;
+        color:#5F6368 !important; font-family:'Inter',sans-serif !important;
         font-size:.72rem !important; font-weight:700 !important; letter-spacing:.08em !important;
         text-transform:uppercase; }
     [data-testid="stSidebar"] { background:#FFFFFF !important; border-right:1px solid #DADCE0 !important; }
@@ -1312,7 +1594,7 @@ st.markdown(
         background:#FFFFFF !important; border:1px solid #DADCE0 !important;
         border-radius:8px !important; padding:.35rem .5rem !important; }
     [data-testid="stSidebar"] [data-testid="stNumberInput"] input {
-        background:#FFFFFF !important; color:#202124 !important; font-family:'Roboto Mono',monospace !important; }
+        background:#FFFFFF !important; color:#202124 !important; font-family:'JetBrains Mono',monospace !important; }
     [data-testid="stSidebar"] [data-testid="stNumberInput"] button {
         background:transparent !important; border:0 !important; color:#5F6368 !important; }
     [data-testid="stSidebar"] input,[data-testid="stSidebar"] textarea,
@@ -1333,13 +1615,13 @@ st.markdown(
         background:#FFFFFF !important; color:#202124 !important; border-color:#DADCE0 !important; }
     [data-testid="stTextArea"] textarea {
         background:#FFFFFF !important; color:#202124 !important; border:1px solid #DADCE0 !important;
-        font-family:'Roboto Mono',monospace !important; border-radius:8px !important; }
+        font-family:'JetBrains Mono',monospace !important; border-radius:8px !important; }
     [data-testid="stTextArea"] textarea::placeholder { color:#80868B !important; opacity:1; }
     [data-testid="stFileUploader"] section {
         background:#E8F0FE !important; border:1px solid #AECBFA !important;
         border-radius:8px !important; padding:.35rem !important; }
     [data-testid="stFileUploader"] small,[data-testid="stFileUploader"] span { color:#1A73E8 !important; }
-    .character-count { color:#5F6368 !important; font-family:'Roboto Mono',monospace !important; }
+    .character-count { color:#5F6368 !important;     font-family:'JetBrains Mono',monospace !important; }
     .stButton > button[kind="primary"] {
         background:#1A73E8 !important; border:1px solid #1A73E8 !important;
         color:#FFFFFF !important; font-weight:700 !important; box-shadow:none !important;
@@ -1457,7 +1739,7 @@ st.markdown(
     .workspace-card { padding:18px 20px; background:#FFFFFF; border:1px solid #DADCE0;
         border-radius:12px; box-shadow:0 1px 2px rgba(60,64,67,.06); margin:.5rem 0 1rem; }
     .policy-list { padding-left:1.2rem; line-height:1.8; color:#3C4043; }
-    .rate-price { color:#1A73E8; font:700 1rem 'Roboto Mono',monospace; white-space:nowrap; }
+    .rate-price { color:#1A73E8; font:700 1rem 'JetBrains Mono',monospace; white-space:nowrap; }
     .risk-mark-critical { background:#FCE8E6; color:#D93025; border-radius:4px; padding:1px 3px; }
     .risk-mark-warning { background:#FEF7E0; color:#B06000; border-radius:4px; padding:1px 3px; }
     .contract-document { background:#FFFFFF; border:1px solid #DADCE0; border-radius:10px;
@@ -1482,8 +1764,130 @@ st.markdown(
 )
 
 st.markdown(
+    """
+    <style>
+    .stApp,[data-testid="stAppViewContainer"] { background:#F9FAFB !important; color:#374151 !important; }
+    [data-testid="stHeader"] { background:rgba(249,250,251,.94) !important; }
+    .stApp,.stApp button,.stApp input,.stApp textarea,.stApp [data-baseweb="select"] {
+        font-family:'Inter',sans-serif !important; }
+    h1 { color:#111827 !important; font-size:26px !important; font-weight:700 !important; }
+    h2,h3,h4 { color:#1F2937 !important; font-size:19px !important; font-weight:650 !important; }
+    .stMarkdown p,[data-testid="stCaptionContainer"] p { color:#374151 !important; font-size:14.5px; }
+    .eyebrow,.dossier-kicker,.dossier-meta-label,.kpi-label,.financial-label,.redline-label,
+    .valuation-table th,.fee-label,.hero-comparison-heading {
+        color:#6B7280 !important; font:700 11.5px 'Inter',sans-serif !important;
+        letter-spacing:.06em !important; text-transform:uppercase; }
+    .top-nav { background:#FFFFFF !important; border:1px solid #E5E7EB !important;
+        border-radius:14px !important; box-shadow:0 1px 3px rgba(15,23,42,.05),0 6px 16px rgba(15,23,42,.03) !important; }
+    .top-nav::before { height:2px !important; background:linear-gradient(90deg,#4F46E5,#059669) !important; }
+    .brand-mark,.brand-mark span { color:#111827 !important; }
+    .brand-icon { background:#EEF2FF !important; color:#4F46E5 !important; }
+    .workspace-badge { background:#F9FAFB !important; border-color:#E5E7EB !important; color:#374151 !important; }
+    .user-pill { background:#FFFFFF !important; border-color:#E5E7EB !important; color:#374151 !important; }
+    .user-initials { background:#EEF2FF !important; color:#4F46E5 !important; }
+    .workspace-title { color:#111827 !important; font-size:20px !important; font-weight:650 !important; }
+    [data-testid="stSidebar"],[data-testid="stSidebar"] [data-testid="stSidebarContent"] { background:#FFFFFF !important; }
+    [data-testid="stSidebar"] label,[data-testid="stWidgetLabel"] * { color:#374151 !important; }
+    [data-testid="stSidebar"] input,[data-testid="stSidebar"] textarea,
+    [data-testid="stSidebar"] [data-baseweb="select"] > div,
+    input,textarea,[data-baseweb="input"] input,[data-baseweb="select"] > div {
+        background:#FFFFFF !important; color:#111827 !important; border-color:#E5E7EB !important; }
+    [data-testid="stSidebar"] hr { border-color:#E5E7EB !important; }
+    .st-key-workspace_nav [role="radiogroup"] label { background:#FFFFFF !important; color:#374151 !important; border-color:#E5E7EB !important; }
+    .st-key-workspace_nav [role="radiogroup"] label:has(input:checked),
+    .st-key-workspace_nav [role="radio"][aria-checked="true"] { color:#4F46E5 !important; border-color:#C7D2FE !important; background:#EEF2FF !important; }
+    [data-testid="stTabs"] [role="tab"] { color:#6B7280 !important; }
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] { color:#4F46E5 !important; }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] { background:#4F46E5 !important; }
+    .dossier-card,.glass-card,.fee-card,.kpi-card,.financial-card,.redline-card,.workspace-card,
+    .risk-card,.contract-document,.valuation-table-wrap,.package-card,.empty-state {
+        background:#FFFFFF !important; border-color:#E5E7EB !important; border-radius:14px !important;
+        box-shadow:0 1px 3px rgba(15,23,42,.05),0 6px 16px rgba(15,23,42,.03) !important; }
+    .dossier-card,.workspace-card,.glass-card,.fee-card,.redline-card { padding:22px !important; }
+    .dossier-title { color:#111827 !important; font-size:26px !important; }
+    .dossier-meta-item { border-color:#E5E7EB !important; }
+    .dossier-meta-value,.kpi-value,.financial-amount,.financial-subtitle,.gap-amount,.radial-score,
+    .valuation-table td:last-child,.stNumberInput input,.rate-price,.package-price {
+        color:#111827 !important; font-family:'JetBrains Mono',monospace !important;
+        font-variant-numeric:tabular-nums !important; }
+    .brand-avatar { color:#4F46E5 !important; background:linear-gradient(135deg,#EEF2FF,#FFF1F2) !important; }
+    .hero-insight { color:#1F2937 !important; }
+    .hero-comparison { background:#F9FAFB !important; border-color:#E5E7EB !important; }
+    .hero-offer-bar { background:#E11D48 !important; }
+    .status-reject { color:#E11D48 !important; background:#FFF1F2 !important; border-color:#FECDD3 !important; }
+    .status-redline { color:#D97706 !important; background:#FFFBEB !important; border-color:#FDE68A !important; }
+    .status-cleared { color:#059669 !important; background:#ECFDF5 !important; border-color:#A7F3D0 !important; }
+    .status-pending { color:#6B7280 !important; background:#F3F4F6 !important; border-color:#E5E7EB !important; }
+    .financial-card.offer { background:#FFF1F2 !important; border-color:#FECDD3 !important; }
+    .financial-card.target { background:#ECFDF5 !important; border-color:#A7F3D0 !important; }
+    .financial-card.offer .financial-amount,.gap-amount,.valuation-offer td { color:#E11D48 !important; }
+    .financial-card.target .financial-amount,.valuation-total td { color:#059669 !important; }
+    .gap-card { background:#FFFBEB !important; border-color:#FDE68A !important; }
+    .financial-subtitle,.fee-subtitle,.valuation-rate { color:#6B7280 !important; }
+    .valuation-table tbody tr:nth-child(odd) { background:#F9FAFB !important; }
+    .valuation-table tbody tr:nth-child(even) { background:#FFFFFF !important; }
+    .valuation-table tr.valuation-total { background:#ECFDF5 !important; }
+    .valuation-total td { color:#059669 !important; }
+    .valuation-gap td { color:#E11D48 !important; }
+    .valuation-row-icon svg { fill:none !important; stroke:#4F46E5 !important; }
+    .valuation-chip { background:#EEF2FF !important; color:#4F46E5 !important; }
+    .radial-track { stroke:#E5E7EB !important; }
+    .radial-score { fill:#111827 !important; }
+    .radial-caption,.safety-caption { fill:#6B7280 !important; color:#6B7280 !important; }
+    .risk-critical { border-left-color:#E11D48 !important; }
+    .risk-critical .risk-badge { color:#E11D48 !important; }
+    .risk-warning { border-left-color:#D97706 !important; }
+    .risk-warning .risk-badge { color:#D97706 !important; }
+    .risk-compliant { border-left-color:#059669 !important; }
+    .risk-compliant .risk-badge { color:#059669 !important; }
+    .risk-card span:last-child,.redline-text,.contract-document { color:#374151 !important; }
+    .risk-mark-critical { background:#FFF1F2 !important; color:#E11D48 !important; }
+    .risk-mark-warning { background:#FFFBEB !important; color:#D97706 !important; }
+    .redline-original { background:#FFF1F2 !important; border-color:#FECDD3 !important; }
+    .redline-replacement { background:#ECFDF5 !important; border-color:#A7F3D0 !important; }
+    .contract-view-card,.redline-detail-card,.st-key-whatif_controls,.st-key-whatif_summary {
+        background:#FFFFFF !important; border-color:#E5E7EB !important; color:#374151 !important; }
+    .whatif-alert { background:#EEF2FF !important; border-color:#C7D2FE !important; color:#1F2937 !important; }
+    .lowball-banner { background:#FFF1F2 !important; border-color:#FECDD3 !important; color:#E11D48 !important; }
+    .scenario-bar { background:#E5E7EB !important; }
+    .scenario-offer { background:#E11D48 !important; }
+    .scenario-target { background:#059669 !important; }
+    .cpm-heading,.section-heading { color:#1F2937 !important; }
+    .tooltip::after,.gauge-tooltip::after { background:#111827 !important; color:#FFFFFF !important; }
+    .stButton > button,.stDownloadButton > button { border-radius:10px !important; }
+    .stButton > button:not([kind="primary"]),.stDownloadButton > button {
+        background:#FFFFFF !important; border:1px solid #E5E7EB !important; color:#1F2937 !important; }
+    .stButton > button:not([kind="primary"]):hover,.stDownloadButton > button:hover {
+        border-color:#A5B4FC !important; color:#4F46E5 !important; }
+    .stButton > button[kind="primary"] { background:#4F46E5 !important; border-color:#4F46E5 !important; color:#FFFFFF !important; animation:none !important; }
+    .stButton > button[kind="primary"]:hover { background:#4338CA !important; border-color:#4338CA !important; }
+    [data-testid="stSidebar"] .stButton > button { background:#FFFFFF !important; color:#374151 !important; border-color:#E5E7EB !important; }
+    .st-key-sticky_action_footer { background:rgba(255,255,255,.96) !important; border-color:#E5E7EB !important; }
+    .st-key-sticky_action_footer [data-testid="stDownloadButton"] button { background:#FFFFFF !important; color:#4F46E5 !important; border-color:#E5E7EB !important; }
+    .package-name { color:#1F2937 !important; }
+    .package-price,.rate-price { color:#4F46E5 !important; }
+    .package-description,.portfolio-table td,.policy-list { color:#374151 !important; }
+    .media-kit-handle,.niche-tag,.policy-badge { color:#4F46E5 !important; }
+    .niche-tag,.policy-badge { background:#EEF2FF !important; }
+    .portfolio-trend { color:#059669 !important; }
+    .portfolio-table th,.portfolio-table td { border-color:#E5E7EB !important; }
+    .portfolio-table tbody tr:nth-child(odd) { background:#F9FAFB !important; }
+    .status-tag-closed { background:#ECFDF5 !important; color:#059669 !important; }
+    .status-tag-countered { background:#EEF2FF !important; color:#4F46E5 !important; }
+    .status-tag-declined { background:#FFF1F2 !important; color:#E11D48 !important; }
+    .status-tag-analyzed { background:#FFFBEB !important; color:#D97706 !important; }
+    .empty-state { background:#FFFFFF !important; }
+    .empty-state svg { stroke:#4F46E5 !important; }
+    .demo-strip .stButton > button { min-height:66px; white-space:normal; }
+    @media (max-width:760px) { .package-grid { grid-template-columns:1fr; } }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
     '<div class="top-nav">'
-    '<div class="brand-mark"><span class="brand-icon">CL</span><span>CreatorLedger <span style="color:#1A73E8">AI</span></span></div>'
+    '<div class="brand-mark"><span class="brand-icon">CL</span><span>CreatorLedger <span style="color:#4F46E5">AI</span></span></div>'
     '<div class="workspace-badge">Creator Deal Workspace</div>'
     '<div class="user-pill"><span class="user-initials">AU</span><span>Abdulrahman Umar</span></div>'
     '</div>',
@@ -1659,7 +2063,7 @@ def render_underwriter_workspace() -> None:
 
         with col_act:
             analyze_clicked = st.button(
-                "⚡ Run Underwriting Analysis",
+                "⚡ Analyze & Price Deal",
                 type="primary",
                 use_container_width=True,
             )
@@ -1774,9 +2178,9 @@ def render_underwriter_workspace() -> None:
             f"{deal.brand_name}_{deal.offered_fee}_{fair_rate}_{deal.deliverables_count}".encode()
         ).hexdigest()[:8]
         verdict, verdict_color = (
-            ("PREDATORY", "#D93025") if score <= 44
-            else ("FAIR / REDLINES", "#B06000") if score <= 74
-            else ("LUCRATIVE", "#1E8E3E")
+            ("REJECT", "#E11D48") if score <= 40
+            else ("COUNTER RECOMMENDED", "#D97706") if score <= 70
+            else ("CLEARED TO SIGN", "#059669")
         )
     else:
         deal = None
@@ -1787,8 +2191,21 @@ def render_underwriter_workspace() -> None:
         deal_signature = None
 
     with col_report:
+        st.markdown('<div id="underwriting-report"></div>', unsafe_allow_html=True)
         st.markdown('<div class="eyebrow">04 / UNDERWRITING REPORT</div>', unsafe_allow_html=True)
-        render_underwriting_dossier(deal, score if deal is not None else None)
+        render_underwriting_dossier(
+            deal,
+            score if deal is not None else None,
+            fair_rate if deal is not None else None,
+        )
+        if run_demo_requested:
+            components.html(
+                """<script>
+                window.parent.document.getElementById('underwriting-report')
+                    ?.scrollIntoView({behavior: 'smooth'});
+                </script>""",
+                height=0,
+            )
         if deal is not None:
             save_key = f"save_deal_{deal_signature}"
             if st.button("💾 Save Deal to Deal Book", key=save_key):
@@ -1811,7 +2228,8 @@ def render_underwriter_workspace() -> None:
                             "analysis_signature": deal_signature,
                         }
                     )
-                    st.success(f"{deal.brand_name} saved to your Deal Book.")
+                    st.session_state["portfolio_kpi_animate"] = True
+                    st.toast("Saved to Deal Book!")
                 else:
                     st.info(f"{deal.brand_name} is already in your Deal Book.")
 
@@ -1885,21 +2303,37 @@ def render_underwriter_workspace() -> None:
                 gauge_radius = 68
                 gauge_circumference = 2 * math.pi * gauge_radius
                 gauge_offset = gauge_circumference * (1 - score / 100)
+                gauge_color = "#E11D48" if score <= 40 else "#D97706" if score <= 70 else "#059669"
+                if score <= 40:
+                    status_icon = '<path d="M12 3 4.5 6v5.5c0 4.5 3.2 7.7 7.5 9.5 4.3-1.8 7.5-5 7.5-9.5V6L12 3Z"/><path d="M12 8v4m0 3h.01"/>'
+                elif score <= 70:
+                    status_icon = '<path d="m12 3 10 18H2L12 3Z"/><path d="M12 9v5m0 3h.01"/>'
+                else:
+                    status_icon = '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>'
+                deductions = score_deduction_breakdown(
+                    deal, fair_rate, rush, brand_safety_mismatch
+                )
+                deduction_tooltip = "\n".join(
+                    f"−{points} · {label}" for label, points in deductions
+                ) or "No score deductions"
                 st.markdown(
                     '<div class="radial-gauge">'
+                    f'<svg class="radial-status-icon" viewBox="0 0 24 24" style="color:{gauge_color}" aria-hidden="true">'
+                    f"{status_icon}</svg>"
                     '<svg class="radial-svg" viewBox="0 0 156 156" role="img" '
                     f'aria-label="Deal safety score {score} out of 100">'
                     '<circle class="radial-track" cx="78" cy="78" r="68"></circle>'
-                    f'<circle class="radial-progress" cx="78" cy="78" r="68" stroke="{verdict_color}" '
+                    f'<circle class="radial-progress" cx="78" cy="78" r="68" stroke="{gauge_color}" '
+                    f'style="--gauge-circumference:{gauge_circumference:.2f};--gauge-offset:{gauge_offset:.2f}" '
                     f'stroke-dasharray="{gauge_circumference:.2f}" stroke-dashoffset="{gauge_offset:.2f}"></circle>'
                     f'<text class="radial-score" x="78" y="82">{score}</text>'
                     '<text class="radial-caption" x="78" y="103">SAFETY SCORE</text>'
                     "</svg>"
                     f'<div class="radial-verdict" style="color:{verdict_color}">{verdict}</div>'
-                    '<div class="safety-caption"><span>Safety Score</span>'
+                    f'<div class="safety-caption gauge-tooltip" data-tooltip="{html.escape(deduction_tooltip, quote=True)}"><span>Safety Score · hover for deductions</span>'
                     f'<span class="mono">{score} / 100</span></div>'
                     '<div class="safety-track"><div class="safety-fill" '
-                    f'style="width:{score}%;background:{verdict_color}"></div></div>'
+                    f'style="width:{score}%;background:{gauge_color}"></div></div>'
                     "</div>",
                     unsafe_allow_html=True,
                 )
@@ -1932,15 +2366,19 @@ def render_underwriter_workspace() -> None:
                         x=[effective_cpm, target_cpm],
                         y=["Brand's Offer CPM", "Recommended Target CPM"],
                         orientation="h",
-                        marker_color=["#EA4335", "#34A853"],
+                        marker_color=["#E11D48" if effective_cpm < metrics["cpm"] else "#D97706", "#059669"],
+                        customdata=[
+                            effective_cpm / metrics["cpm"] * 100 if metrics["cpm"] else 0,
+                            target_cpm / metrics["cpm"] * 100 if metrics["cpm"] else 0,
+                        ],
                         texttemplate="$%{x:.2f}",
                         textposition="outside",
                         cliponaxis=False,
-                        hovertemplate="$%{x:.2f} CPM<extra></extra>",
+                        hovertemplate="$%{x:.2f} CPM<br>%{customdata:.1f}% of baseline<extra></extra>",
                     )
                 )
                 max_cpm = max(metrics["cpm"], effective_cpm, target_cpm, 1.0)
-                benchmark.add_vline(x=metrics["cpm"], line_color="#1A73E8", line_width=2)
+                benchmark.add_vline(x=metrics["cpm"], line_color="#4F46E5", line_width=2)
                 benchmark.add_annotation(
                     x=metrics["cpm"],
                     y=1.16,
@@ -1948,7 +2386,7 @@ def render_underwriter_workspace() -> None:
                     yshift=8,
                     text=f"BASELINE ${metrics['cpm']:.2f}",
                     showarrow=False,
-                    font=dict(family="Roboto Mono", color="#1A73E8", size=10),
+                    font=dict(family="JetBrains Mono", color="#4F46E5", size=10),
                     xanchor="center",
                 )
                 benchmark.update_layout(
@@ -1956,45 +2394,137 @@ def render_underwriter_workspace() -> None:
                     margin=dict(t=40, b=24, l=10, r=55),
                     paper_bgcolor="#FFFFFF",
                     plot_bgcolor="#FFFFFF",
-                    font=dict(family="Roboto Mono", color="#202124", size=10),
+                    font=dict(family="JetBrains Mono", color="#374151", size=10),
                     xaxis=dict(
                         range=[0, max_cpm * 1.28],
-                        gridcolor="#E8EAED",
+                        gridcolor="#E5E7EB",
                         zeroline=False,
                     ),
                     yaxis=dict(autorange="reversed", automargin=True),
                     showlegend=False,
+                    transition=dict(duration=450, easing="cubic-in-out"),
                 )
                 st.plotly_chart(benchmark, use_container_width=True, config={"displayModeBar": False})
 
                 st.markdown("#### What-If Negotiation Calculator")
-                uplift_pct = st.slider("Increase the offered fee by", 0, 100, 25, step=5, format="+%d%%")
-                extra_revenue = deal.offered_fee * uplift_pct / 100
-                st.markdown(
-                    f'<div class="whatif-alert">If you negotiate this up by '
-                    f'<span class="mono">+{uplift_pct}%</span>, you earn an extra '
-                    f'<span class="mono">${extra_revenue:,.2f}</span>.</div>',
-                    unsafe_allow_html=True,
+                with st.container(key="whatif_controls"):
+                    whatif_cols = st.columns(2, gap="medium")
+                    with whatif_cols[0]:
+                        usage_choice = st.selectbox(
+                            "Usage Rights Duration (Months)",
+                            ["As written", "0", "3", "6", "12", "Perpetual"],
+                            key=f"whatif_usage_{deal_signature}",
+                        )
+                    with whatif_cols[1]:
+                        exclusivity_scenario = st.slider(
+                            "Category Exclusivity (Months)",
+                            0,
+                            12,
+                            min(12, deal.exclusivity_months),
+                            key=f"whatif_exclusivity_{deal_signature}",
+                        )
+                    with whatif_cols[0]:
+                        rush_scenario = st.radio(
+                            "Rush Turnaround (<72h)",
+                            ["Yes", "No"],
+                            index=0 if rush else 1,
+                            horizontal=True,
+                            key=f"whatif_rush_{deal_signature}",
+                        ) == "Yes"
+                    with whatif_cols[1]:
+                        deposit_pct = st.slider(
+                            "Upfront Deposit (%)",
+                            25,
+                            100,
+                            50,
+                            step=5,
+                            key=f"whatif_deposit_{deal_signature}",
+                        )
+                simulated_usage = (
+                    deal.usage_rights_months
+                    if usage_choice == "As written"
+                    else 999 if usage_choice == "Perpetual" else int(usage_choice)
                 )
+                simulated_usage_uplift = (
+                    1.0
+                    if simulated_usage >= 999
+                    else 0.25 * simulated_usage / 3
+                )
+                simulated_exclusivity_uplift = 0.20 if exclusivity_scenario > 1 else 0.0
+                simulated_rush_uplift = 0.25 if rush_scenario else 0.0
+                simulated_target = rate_parts["Base deliverable rate"] * (
+                    1 + simulated_usage_uplift + simulated_exclusivity_uplift + simulated_rush_uplift
+                )
+                extra_revenue = simulated_target - deal.offered_fee
+                simulated_deposit = simulated_target * deposit_pct / 100
+                simulated_balance = simulated_target - simulated_deposit
+                comparison_scale = max(deal.offered_fee, simulated_target, 1.0)
+                with st.container(key="whatif_summary"):
+                    st.markdown(
+                        '<div class="whatif-alert">Live scenario comparison: '
+                        f'<span class="mono">{"+" if extra_revenue >= 0 else "−"}${abs(extra_revenue):,.2f}</span> '
+                        f'{"above" if extra_revenue >= 0 else "below"} the brand offer.</div>'
+                        '<div class="scenario-bar">'
+                        f'<span class="scenario-offer" style="width:{deal.offered_fee / comparison_scale * 100:.2f}%"></span>'
+                        f'<span class="scenario-target" style="width:{simulated_target / comparison_scale * 100:.2f}%"></span>'
+                        '</div><div class="scenario-bar-labels"><span>Brand offer · '
+                        f'${deal.offered_fee:,.2f}</span><span>Simulated target · ${simulated_target:,.2f}</span></div>',
+                        unsafe_allow_html=True,
+                    )
                 render_kpi_grid(
                     [
-                        ("50% upfront deposit", f"${fair_rate * .5:,.2f}"),
-                        ("50% on delivery", f"${fair_rate * .5:,.2f}"),
-                        ("2.9% processing estimate", f"${deal.offered_fee * .029:,.2f}"),
-                        ("25% tax reserve", f"${fair_rate * .25:,.2f}"),
+                        ("Simulated Target Ask", f"${simulated_target:,.2f}"),
+                        ("Extra Revenue vs. Offer", f"${extra_revenue:,.2f}"),
+                        (f"{deposit_pct}% Upfront Deposit", f"${simulated_deposit:,.2f}"),
+                        ("Balance on Delivery", f"${simulated_balance:,.2f}"),
                     ]
                 )
-                st.caption("Milestones use the recommended target rate; processing and tax figures are estimates.")
+                st.markdown(
+                    f'<div class="whatif-alert">Estimated processing fee: <span class="mono">${simulated_target * .029:,.2f}</span>'
+                    f' · 25% tax reserve: <span class="mono">${simulated_target * .25:,.2f}</span>.</div>',
+                    unsafe_allow_html=True,
+                )
+                st.caption("Pricing uses the same additive usage, exclusivity, and rush surcharge model as the deal valuation.")
 
         with risk_tab:
             if deal is None:
                 st.info("Contract clauses and creator-safe redlines will appear here after analysis.")
             else:
-                st.markdown("#### Original Contract / Email Text")
-                st.markdown(
-                    f'<div class="contract-document">{render_highlighted_contract(analyzed_text)}</div>',
-                    unsafe_allow_html=True,
+                st.markdown("#### Contract Clause Redliner")
+                contract_view = st.radio(
+                    "Contract display mode",
+                    ["Show Diff", "Show Redlined", "Show Original"],
+                    horizontal=True,
+                    label_visibility="collapsed",
+                    key=f"contract_view_{deal_signature}",
                 )
+                if contract_view == "Show Original":
+                    st.markdown(
+                        '<div class="contract-view-card">'
+                        + html.escape(analyzed_text).replace("\n", "<br>")
+                        + "</div>",
+                        unsafe_allow_html=True,
+                    )
+                elif contract_view == "Show Redlined":
+                    st.markdown(
+                        f'<div class="contract-view-card">{render_highlighted_contract(analyzed_text)}</div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    original_redline_cols = st.columns(2, gap="medium")
+                    with original_redline_cols[0]:
+                        st.markdown(
+                            '<div class="contract-view-card"><div class="redline-label">ORIGINAL</div>'
+                            + html.escape(analyzed_text).replace("\n", "<br>")
+                            + "</div>",
+                            unsafe_allow_html=True,
+                        )
+                    with original_redline_cols[1]:
+                        st.markdown(
+                            '<div class="contract-view-card"><div class="redline-label">CREATOR-SAFE REDLINED</div>'
+                            f"{render_highlighted_contract(analyzed_text)}</div>",
+                            unsafe_allow_html=True,
+                        )
                 with st.expander("🚩 Red Flags & Perpetual Rights Scanner", expanded=True):
                     st.markdown(
                         '<div class="section-heading"><span>Perpetual Rights Scan</span>'
@@ -2091,9 +2621,16 @@ def render_underwriter_workspace() -> None:
                         selected_redline = redlines[selected_index]
                         selected_original = selected_redline["Original Risky Term"]
                         selected_replacement = selected_redline["Recommended Creator Redline"]
+                        selected_severity = "CRITICAL" if any(
+                            term in selected_original.lower()
+                            for term in ("perpetual", "disclosure", "hide #ad", "under-21")
+                        ) else "WARNING"
+                        selected_severity_class = "risk-critical" if selected_severity == "CRITICAL" else "risk-warning"
                         st.markdown(
-                            '<div class="risk-card risk-warning"><span class="risk-badge">WHY IT MATTERS</span>'
-                            f'<span>{html.escape(explain_clause_risk(selected_original))}</span></div>',
+                            f'<div class="redline-detail-card"><span class="risk-badge {selected_severity_class}">{selected_severity}</span>'
+                            f'<h4>Why this clause matters</h4><p>{html.escape(explain_clause_risk(selected_original))}</p>'
+                            f'<div class="redline-label">SUGGESTED REPLACEMENT LANGUAGE</div>'
+                            f'<div class="redline-text">{html.escape(selected_replacement)}</div></div>',
                             unsafe_allow_html=True,
                         )
                         diff_cols = st.columns(2, gap="medium")
@@ -2125,6 +2662,7 @@ def render_underwriter_workspace() -> None:
                             if selected_replacement not in current_email:
                                 st.session_state[email_state_key] = current_email.rstrip() + insertion
                             st.session_state["redline_inserted_signature"] = deal_signature
+                            st.toast("Clause added to Counter-Offer!")
                         if st.session_state.get("redline_inserted_signature") == deal_signature:
                             st.success("✓ Redline clause inserted into your Counter-Offer email")
 
@@ -2320,38 +2858,50 @@ def render_rate_card_workspace() -> None:
         * metrics["cpm"]
         * (1 + metrics["engagement"] / 10)
     )
+    creator_initials = "".join(
+        word[0] for word in re.findall(r"[A-Za-z0-9]+", creator_name or "Creator")[:2]
+    ).upper() or "CL"
     with stats_col:
         st.markdown(
-            '<div class="workspace-card"><div class="dossier-kicker">VERIFIED CREATOR RATE CARD</div>'
-            f'<h2>{html.escape(creator_name or "Creator")} · {html.escape(handle or "@creator")}</h2>'
-            f'<p>{html.escape(niche or "Creator niche")} · {metrics["views"]:,.0f} average views · '
-            f'{metrics["engagement"]:.1f}% engagement</p>'
+            '<div class="workspace-card media-kit-card">'
+            '<div class="dossier-kicker">CREATOR MEDIA KIT · VERIFIED RATE CARD</div>'
+            '<div class="media-kit-identity">'
+            f'<div class="brand-avatar creator-avatar">{html.escape(creator_initials)}</div>'
+            '<div><h2 class="media-kit-name">'
+            f'{html.escape(creator_name or "Creator")}</h2>'
+            f'<div class="media-kit-handle">{html.escape(handle or "@creator")}</div></div></div>'
+            f'<div class="niche-tag">{html.escape(niche or "Creator niche")}</div>'
+            f'<p>{metrics["views"]:,.0f} average views · {metrics["engagement"]:.1f}% engagement</p>'
             '<div class="kpi-card"><div class="kpi-label">BASE MEDIA VALUE PER DELIVERABLE</div>'
             f'<div class="rate-price">${base_value:,.2f}</div></div></div>',
             unsafe_allow_html=True,
         )
-        st.markdown("#### Sample Package Pricing")
+        st.markdown("#### Partnership Packages")
         package_items = [
-            ("Single Dedicated Integration", base_value),
-            ("Multi-Platform Bundle (1 Video + 2 Shorts)", base_value * 3),
-            ("Monthly Brand Ambassador", base_value * 4),
+            ("Standard Post", "Single dedicated integration", base_value),
+            ("Whitelisting Add-on", "Paid media license · +100%", base_value),
+            ("Full Campaign Package", "Video + two short-form assets", base_value * 3),
         ]
-        package_rows = "".join(
-            f'<tr><td>{html.escape(label)}</td><td class="rate-price">${amount:,.2f}</td></tr>'
-            for label, amount in package_items
+        package_cards = "".join(
+            '<div class="package-card"><div class="package-name">'
+            f'{html.escape(label)}</div><div class="package-description">{html.escape(description)}</div>'
+            f'<div class="package-price">${amount:,.2f}</div></div>'
+            for label, description, amount in package_items
         )
         st.markdown(
-            f'<div class="workspace-card"><table class="portfolio-table">{package_rows}</table></div>',
+            f'<div class="package-grid">{package_cards}</div>',
             unsafe_allow_html=True,
         )
         st.markdown("#### Commercial Rights & Licensing Policy")
         st.markdown(
-            '<div class="workspace-card"><ul class="policy-list">'
-            "<li>No perpetual paid media.</li>"
-            "<li>30-day maximum category exclusivity.</li>"
-            "<li>+25% per 3 months of usage; +100% paid whitelisting.</li>"
-            "<li>Net-15/30 payment terms.</li>"
-            "<li>Mandatory FTC #ad disclosure.</li></ul></div>",
+            '<div class="workspace-card"><div class="policy-badges">'
+            '<span class="policy-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>30-Day Standard Term</span>'
+            '<span class="policy-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>Organic Global / Paid Separate</span>'
+            '<span class="policy-badge"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>50% Upfront · Net-15</span>'
+            '</div><ul class="policy-list">'
+            "<li>No perpetual paid media; paid whitelisting is licensed separately.</li>"
+            "<li>30-day maximum category exclusivity; usage adds 25% per three months.</li>"
+            "<li>Sponsored content always includes a clear FTC #ad disclosure.</li></ul></div>",
             unsafe_allow_html=True,
         )
         st.download_button(
@@ -2366,12 +2916,24 @@ def render_rate_card_workspace() -> None:
 def render_deal_book_workspace() -> None:
     st.markdown('<div class="eyebrow">06 / DEAL MEMORY &amp; PORTFOLIO</div>', unsafe_allow_html=True)
     st.subheader("📁 Deal Book & Portfolio")
+    if st.button("Clear / Reset Demo Deals", key="clear_demo_deals"):
+        st.session_state["deal_book"] = []
+        st.toast("Deal Book cleared.")
+        st.rerun()
+
     book = st.session_state["deal_book"]
     perpetual_count = sum(int(entry.get("usage_rights_months", 0)) >= 999 for entry in book)
+    tracked_entries = [
+        entry for entry in book
+        if str(entry.get("status", "Closed")).lower() in {"closed", "analyzed"}
+    ]
     portfolio_value = sum(
         float(entry.get("offered_fee", 0))
-        for entry in book
-        if str(entry.get("status", "Closed")).lower() in {"closed", "analyzed"}
+        for entry in tracked_entries
+    )
+    value_given_away = sum(
+        max(0.0, float(entry.get("target_fee", 0)) - float(entry.get("offered_fee", 0)))
+        for entry in tracked_entries
     )
     effective_cpms = [
         float(entry.get("effective_cpm", 0))
@@ -2379,16 +2941,54 @@ def render_deal_book_workspace() -> None:
         if float(entry.get("effective_cpm", 0)) > 0
     ]
     average_cpm = sum(effective_cpms) / len(effective_cpms) if effective_cpms else 0.0
-    render_kpi_grid(
-        [
-            ("Deals tracked", f"{len(book)}"),
-            ("Total value protected", f"${portfolio_value:,.2f}"),
-            ("Average effective CPM", f"${average_cpm:,.2f}"),
-            ("Perpetual rights granted", f"{perpetual_count}"),
-        ]
+    portfolio_kpis = [
+        ("📄 Deals tracked", len(book), f"{len(book):,}", "", "", 0, "↗ Active pipeline"),
+        ("🛡️ Value protected", portfolio_value, f"${portfolio_value:,.2f}", "$", "", 2, "↑ Protected"),
+        ("📈 Average effective CPM", average_cpm, f"${average_cpm:,.2f}", "$", "", 2, "↑ +18% CPM"),
+        ("🔒 Perpetual rights granted", perpetual_count, f"{perpetual_count:,}", "", "", 0, "↓ Rights exposure"),
+    ]
+    kpi_cards = "".join(
+        '<div class="kpi-card portfolio-kpi"><div class="kpi-label">'
+        f'{html.escape(label.upper())}</div><div class="kpi-value portfolio-counter" '
+        f'data-portfolio-count="true" data-count-value="{raw_value:.4f}" '
+        f'data-count-prefix="{prefix}" data-count-suffix="{suffix}" data-count-decimals="{decimals}">'
+        f'{html.escape(display_value)}</div><span class="portfolio-trend">{html.escape(trend)}</span></div>'
+        for label, raw_value, display_value, prefix, suffix, decimals, trend in portfolio_kpis
     )
+    st.markdown(f'<div class="kpi-grid">{kpi_cards}</div>', unsafe_allow_html=True)
+    if st.session_state.pop("portfolio_kpi_animate", False):
+        components.html(
+            """<script>
+            const nodes = window.parent.document.querySelectorAll('[data-portfolio-count="true"]');
+            nodes.forEach((node) => {
+                const target = Number(node.dataset.countValue || 0);
+                const decimals = Number(node.dataset.countDecimals || 0);
+                const prefix = node.dataset.countPrefix || '';
+                const suffix = node.dataset.countSuffix || '';
+                const started = performance.now();
+                const duration = 850;
+                const tick = (now) => {
+                    const progress = Math.min(1, (now - started) / duration);
+                    const eased = 1 - Math.pow(1 - progress, 3);
+                    const value = target * eased;
+                    node.textContent = prefix + value.toLocaleString('en-US', {
+                        minimumFractionDigits: decimals,
+                        maximumFractionDigits: decimals
+                    }) + suffix;
+                    if (progress < 1) requestAnimationFrame(tick);
+                };
+                requestAnimationFrame(tick);
+            });
+            </script>""",
+            height=0,
+        )
+
     export_col, load_col = st.columns([1.0, 1.1], gap="medium")
     with export_col:
+        if not book and st.button("↻ Restore Sample Deals", key="restore_sample_deals"):
+            st.session_state["deal_book"] = seed_deal_book()
+            st.toast("Sample deals restored.")
+            st.rerun()
         csv_buffer = io.StringIO()
         fields = [
             "brand_name", "offered_fee", "target_fee", "deliverables_count",
@@ -2453,11 +3053,65 @@ def render_deal_book_workspace() -> None:
             except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as error:
                 st.error(f"Could not load Deal Book JSON: {error}")
 
+    if not book:
+        st.markdown(
+            '<div class="empty-state"><svg viewBox="0 0 120 86" role="img" aria-label="Empty Deal Book">'
+            '<path d="M12 23h37l9 10h50v40H12z"/><path d="M12 33h96"/>'
+            '<path d="M60 42 73 47v10c0 8-5.5 13-13 16-7.5-3-13-8-13-16V47z"/>'
+            '<path d="m55 57 4 4 7-8"/></svg>'
+            '<h3>Your Deal Book is clear</h3><p>Restore the sample portfolio or save an analyzed deal to get started.</p></div>',
+            unsafe_allow_html=True,
+        )
+
+    chart_col, chart_note_col = st.columns([1.15, 1], gap="large")
+    with chart_col:
+        st.markdown("#### Value Protected vs. Value Given Away")
+        if portfolio_value + value_given_away > 0:
+            portfolio_chart = go.Figure(
+                go.Pie(
+                    labels=["Value protected", "Value given away"],
+                    values=[portfolio_value, value_given_away],
+                    hole=0.68,
+                    sort=False,
+                    marker=dict(colors=["#059669", "#E11D48"], line=dict(color="#FFFFFF", width=3)),
+                    textinfo="label+percent",
+                    hovertemplate="%{label}<br>$%{value:,.2f}<extra></extra>",
+                )
+            )
+            portfolio_chart.update_layout(
+                height=300,
+                margin=dict(t=20, b=20, l=20, r=20),
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF",
+                font=dict(family="Inter", color="#374151", size=12),
+                showlegend=False,
+                transition=dict(duration=450, easing="cubic-in-out"),
+            )
+            st.plotly_chart(portfolio_chart, use_container_width=True, config={"displayModeBar": False})
+        else:
+            st.caption("Deal value distribution will appear once deals are recorded.")
+    with chart_note_col:
+        st.markdown(
+            '<div class="workspace-card"><div class="dossier-kicker">PORTFOLIO INSIGHT</div>'
+            '<h3>Creator-side value gap</h3>'
+            f'<p><strong class="mono">${portfolio_value:,.2f}</strong> recorded in offered deal value, '
+            f'with <strong class="mono">${value_given_away:,.2f}</strong> between offers and fair-market targets.</p>'
+            '<p>Use saved target rates to anchor renewals, protect licensing value, and compare repeat-brand offers.</p></div>',
+            unsafe_allow_html=True,
+        )
+
     rows = []
     for entry in book:
         rights = "Perpetual" if int(entry.get("usage_rights_months", 0)) >= 999 else (
             f"{int(entry.get('usage_rights_months', 0))} mo"
         )
+        raw_status = str(entry.get("status", "Closed"))
+        status_class = {
+            "closed": "status-tag-closed",
+            "countered": "status-tag-countered",
+            "declined": "status-tag-declined",
+            "analyzed": "status-tag-analyzed",
+        }.get(raw_status.casefold(), "status-tag-analyzed")
         rows.append(
             "<tr>"
             f"<td>{html.escape(str(entry.get('brand_name', 'Unknown')))}</td>"
@@ -2465,7 +3119,7 @@ def render_deal_book_workspace() -> None:
             f"<td>${float(entry.get('target_fee', 0)):,.2f}</td>"
             f"<td>{int(entry.get('deliverables_count', 1))}</td>"
             f"<td>{html.escape(rights)}</td>"
-            f"<td>{html.escape(str(entry.get('status', 'Closed')))}</td>"
+            f'<td><span class="status-tag {status_class}">{html.escape(raw_status)}</span></td>'
             f"<td>{html.escape(str(entry.get('date', '')))}</td>"
             "</tr>"
         )
@@ -2474,7 +3128,7 @@ def render_deal_book_workspace() -> None:
         '<div class="workspace-card"><table class="portfolio-table"><thead><tr>'
         "<th>Brand</th><th>Fee</th><th>Target</th><th>Scope</th><th>Usage</th><th>Status</th><th>Date</th>"
         "</tr></thead><tbody>"
-        + ("".join(rows) if rows else '<tr><td colspan="7">No deals saved yet.</td></tr>')
+        + ("".join(rows) if rows else "")
         + "</tbody></table></div>",
         unsafe_allow_html=True,
     )
